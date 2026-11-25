@@ -1,0 +1,193 @@
+package com.example.wastecoaplikasi
+
+import android.Manifest
+import android.os.Build
+import android.os.Bundle
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.compose.setContent
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.padding
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.*
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.lifecycle.viewmodel.compose.viewModel
+import androidx.work.ExistingPeriodicWorkPolicy
+import androidx.work.PeriodicWorkRequestBuilder
+import androidx.work.WorkManager
+import com.example.wastecoaplikasi.ui.AddItemScreen
+import com.example.wastecoaplikasi.ui.AuthScreen
+import com.example.wastecoaplikasi.ui.CreamBg
+import com.example.wastecoaplikasi.ui.DashboardScreen
+import com.example.wastecoaplikasi.ui.ForestGreen
+import com.example.wastecoaplikasi.ui.FridgeStockScreen
+import com.example.wastecoaplikasi.ui.NotificationScreen
+import com.example.wastecoaplikasi.ui.ProfileScreen
+import com.example.wastecoaplikasi.ui.RecipeScreen
+import com.example.wastecoaplikasi.ui.ShoppingScreen
+import com.example.wastecoaplikasi.ui.SoftSageCard
+import com.example.wastecoaplikasi.ui.SplashScreen
+import com.example.wastecoaplikasi.ui.WasteCoTopBar
+import com.example.wastecoaplikasi.viewmodel.WasteCoViewModel
+import com.example.wastecoaplikasi.worker.ExpirationCheckWorker
+import java.util.concurrent.TimeUnit
+
+class MainActivity : ComponentActivity() {
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+
+        val workRequest = PeriodicWorkRequestBuilder<ExpirationCheckWorker>(1, TimeUnit.DAYS).build()
+        WorkManager.getInstance(this).enqueueUniquePeriodicWork(
+            "WasteCoDailyExpiryCheck",
+            ExistingPeriodicWorkPolicy.KEEP,
+            workRequest
+        )
+
+        setContent {
+            WasteCoApp()
+        }
+    }
+}
+
+@Composable
+fun WasteCoApp(vm: WasteCoViewModel = viewModel()) {
+    var showSplash by remember { mutableStateOf(true) }
+    var currentTab by remember { mutableIntStateOf(0) } // 0:Home, 1:Fridge, 2:Recipe, 3:Shopping, 4:Profile
+    var isAddingItem by remember { mutableStateOf(false) }
+    var showNotificationScreen by remember { mutableStateOf(false) }
+
+    val foodList by vm.foodList.collectAsState()
+    val shoppingList by vm.shoppingList.collectAsState()
+    val totalPoints by vm.totalPoints.collectAsState()
+    val savedCount by vm.savedCount.collectAsState()
+    val allRecipes by vm.allRecipes.collectAsState()
+    val recommendedTriple by vm.dashboardRecommendedRecipe.collectAsState()
+
+    val permissionLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestPermission()
+    ) {}
+    LaunchedEffect(Unit) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            permissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+        }
+    }
+
+    if (showSplash) {
+        SplashScreen(onFinished = { showSplash = false })
+        return
+    }
+
+    if (!vm.isLoggedIn) {
+        AuthScreen(onLoginSuccess = { name ->
+            vm.userName = name
+            vm.isLoggedIn = true
+        })
+        return
+    }
+
+    Scaffold(
+        containerColor = CreamBg,
+        topBar = {
+            WasteCoTopBar(
+                onNotificationClick = {
+                    showNotificationScreen = true
+                    isAddingItem = false
+                },
+                onProfileClick = {
+                    currentTab = 4
+                    showNotificationScreen = false
+                    isAddingItem = false
+                }
+            )
+        },
+        bottomBar = {
+            NavigationBar(containerColor = CreamBg) {
+                val navItems = listOf(
+                    Icons.Outlined.Home to "Home",
+                    Icons.Outlined.Kitchen to "Stock",
+                    Icons.Outlined.MenuBook to "Recipe",
+                    Icons.Outlined.ShoppingBasket to "Buy",
+                    Icons.Outlined.PersonOutline to "Profile"
+                )
+                navItems.forEachIndexed { index, (icon, label) ->
+                    NavigationBarItem(
+                        selected = !showNotificationScreen && !isAddingItem && currentTab == index,
+                        onClick = {
+                            currentTab = index
+                            showNotificationScreen = false
+                            isAddingItem = false
+                        },
+                        icon = { Icon(icon, contentDescription = label) },
+                        colors = NavigationBarItemDefaults.colors(
+                            selectedIconColor = ForestGreen,
+                            indicatorColor = SoftSageCard,
+                            unselectedIconColor = Color.Black
+                        )
+                    )
+                }
+            }
+        }
+    ) { innerPadding ->
+        Box(modifier = Modifier.padding(innerPadding)) {
+            when {
+                showNotificationScreen -> NotificationScreen(
+                    foodList = foodList,
+                    onBack = { showNotificationScreen = false },
+                    onSeeItems = {
+                        showNotificationScreen = false
+                        currentTab = 1
+                    }
+                )
+                isAddingItem -> AddItemScreen(
+                    onBack = { isAddingItem = false },
+                    onSaveItem = { name, amt, unit, cat, exp ->
+                        vm.addFoodItem(name, amt, unit, cat, exp)
+                    }
+                )
+                currentTab == 0 -> DashboardScreen(
+                    userName = vm.userName,
+                    foodList = foodList,
+                    recommendedTriple = recommendedTriple,
+                    onCookRecipe = { vm.cookRecipeAndDeductStock(it) },
+                    onNavigateToStock = { currentTab = 1 },
+                    onNavigateToRecipe = { currentTab = 2 }
+                )
+                currentTab == 1 -> FridgeStockScreen(
+                    foodList = foodList,
+                    onNavigateToAdd = { isAddingItem = true },
+                    onMarkSaved = { vm.resolveFood(it, isSaved = true) },
+                    onMarkWasted = { vm.resolveFood(it, isSaved = false) }
+                )
+                currentTab == 2 -> RecipeScreen(
+                    foodList = foodList,
+                    recipes = allRecipes,
+                    isGeneratingAi = vm.isGeneratingAi,
+                    aiPopupRecipe = vm.aiPopupRecipe,
+                    onDismissAiPopup = { vm.dismissAiPopup() },
+                    onGenerateAi = { vm.generateAiRecipes(foodList) },
+                    onCookRecipe = { vm.cookRecipeAndDeductStock(it) }
+                )
+                currentTab == 3 -> ShoppingScreen(
+                    foodList = foodList,
+                    shoppingList = shoppingList,
+                    overbuyingItem = vm.overbuyingExistingItem,
+                    pendingAmountText = "${vm.pendingShoppingAmount.toInt()} ${vm.pendingShoppingUnit}",
+                    onAddShopping = { n, a, u -> vm.attemptAddShoppingItem(n, a, u) },
+                    onTogglePurchased = { vm.toggleShoppingPurchased(it) },
+                    onDeleteShopping = { vm.deleteShoppingItem(it) },
+                    onConfirmBuyAnyway = { vm.confirmBuyAnyway() },
+                    onDismissOverbuying = { vm.dismissOverbuyingModal() }
+                )
+                currentTab == 4 -> ProfileScreen(
+                    userName = vm.userName,
+                    ecoPoints = totalPoints,
+                    savedItemsCount = savedCount
+                )
+            }
+        }
+    }
+}
