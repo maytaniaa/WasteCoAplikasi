@@ -5,6 +5,7 @@ import android.content.Intent
 import android.os.Build
 import android.os.Bundle
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
@@ -79,9 +80,7 @@ fun WasteCoApp(
     var isAddingItem by remember { mutableStateOf(false) }
     var editingItem by remember { mutableStateOf<FoodItemEntity?>(null) }
     var recipeFocusIds by rememberSaveable { mutableStateOf<IntArray?>(null) }
-    var showNotificationScreen by remember { mutableStateOf(false) }
-
-    // Simpan sementara photoUri dari AddItemScreen saat Save ditekan
+    var showNotificationScreen by rememberSaveable { mutableStateOf(false) }
 
     // Simpan ID resep yang di-dismiss & resep AI yang sudah dimasak lintas pergantian tab
     var dismissedRecipeIds by rememberSaveable { mutableStateOf<List<Int>>(emptyList()) }
@@ -125,6 +124,7 @@ fun WasteCoApp(
         }
     }
     val focusedStock = recipeFocusIds?.let { ids -> foodList.filter { it.id in ids } }.orEmpty()
+    BackHandler(enabled = showNotificationScreen) { showNotificationScreen = false }
 
     Scaffold(
         containerColor = CreamBg,

@@ -5,6 +5,7 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.example.wastecoaplikasi.data.FoodItemEntity
 import com.example.wastecoaplikasi.data.ShoppingItemEntity
+import com.example.wastecoaplikasi.data.UserEntity
 import com.example.wastecoaplikasi.data.WasteCoDatabase
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
@@ -93,6 +94,17 @@ class WasteCoRegressionTest {
         assertEquals(defaults.size, initial.count { !it.isAiGenerated })
         assertEquals(aiId.toInt(), initial.single { it.isAiGenerated }.id)
         assertEquals(initial, repeated)
+    }
+
+    @Test
+    fun passwordChangeRequiresCurrentPasswordAndPersistsForLogin() = runBlocking {
+        val email = "wasteco-test@example.com"
+        dao.registerUser(UserEntity(email = email, fullName = "WasteCo Test", password = "old123"))
+        assertEquals(0, dao.updateUserPasswordByEmail(email, "wrong1", "new123"))
+        assertNotNull(dao.loginUser(email, "old123"))
+        assertEquals(1, dao.updateUserPasswordByEmail(email, "old123", "new123"))
+        assertNull(dao.loginUser(email, "old123"))
+        assertNotNull(dao.loginUser(email, "new123"))
     }
 
     private suspend fun seed(name: String, amount: Double, unit: String) {
