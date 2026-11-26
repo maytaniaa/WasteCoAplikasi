@@ -89,8 +89,6 @@ fun WasteCoApp(
 
     val foodList by vm.foodList.collectAsState()
     val shoppingList by vm.shoppingList.collectAsState()
-    val totalPoints by vm.totalPoints.collectAsState()
-    val savedCount by vm.savedCount.collectAsState()
     val allRecipes by vm.allRecipes.collectAsState()
     val recommendedTriple by vm.dashboardRecommendedRecipe.collectAsState()
 
@@ -265,8 +263,7 @@ fun WasteCoApp(
                 }
                 currentTab == 4 -> ProfileScreen(
                     userName = vm.userName,
-                    ecoPoints = totalPoints,
-                    savedItemsCount = savedCount,
+                    userEmail = vm.userEmail,
                     onUpdateName = { vm.updateUserName(it) },
                     onChangePassword = { oldPass, newPass, onResult ->
                         vm.changePassword(oldPass, newPass, onResult)

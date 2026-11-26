@@ -12,6 +12,7 @@ import com.example.wastecoaplikasi.data.FoodItemEntity
 import com.example.wastecoaplikasi.data.GeminiRecipeService
 import com.example.wastecoaplikasi.data.IngredientQuantity
 import com.example.wastecoaplikasi.data.convertStockAmount
+import com.example.wastecoaplikasi.data.passwordChangeError
 import com.example.wastecoaplikasi.data.RecipeEntity
 import com.example.wastecoaplikasi.data.ShoppingItemEntity
 import com.example.wastecoaplikasi.data.WasteCoDatabase
@@ -26,12 +27,6 @@ class WasteCoViewModel(application: Application) : AndroidViewModel(application)
 
     val shoppingList: StateFlow<List<ShoppingItemEntity>> = dao.observeShoppingList()
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
-
-    val totalPoints: StateFlow<Int> = dao.observeTotalPoints()
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), 120)
-
-    val savedCount: StateFlow<Int> = dao.observeSavedCount()
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), 8)
 
     val allRecipes: StateFlow<List<RecipeEntity>> = dao.getAllRecipes()
         .onStart { dao.ensureRecipeCatalog(WasteCoDatabase.defaultRecipes()) }
@@ -58,22 +53,17 @@ class WasteCoViewModel(application: Application) : AndroidViewModel(application)
         newPassword: String,
         onResult: (Boolean, String) -> Unit
     ) {
+        val email = userEmail.trim()
+        val current = oldPassword.trim()
+        val replacement = newPassword.trim()
+        val error = passwordChangeError(current, replacement)
+        if (error != null || email.isBlank()) {
+            onResult(false, error ?: "Email akun tidak ditemukan. Silakan login ulang.")
+            return
+        }
+
         viewModelScope.launch {
-            if (oldPassword.isBlank() || newPassword.isBlank()) {
-                onResult(false, "Password lama dan baru tidak boleh kosong.")
-                return@launch
-            }
-            if (newPassword.length < 6) {
-                onResult(false, "Password baru minimal 6 karakter.")
-                return@launch
-            }
-            if (userEmail.isBlank()) {
-                onResult(false, "Email akun tidak ditemukan. Silakan login ulang.")
-                return@launch
-            }
-
-            val updatedRows = dao.updateUserPasswordByEmail(userEmail.trim(), oldPassword, newPassword)
-
+            val updatedRows = dao.updateUserPasswordByEmail(email, current, replacement)
             if (updatedRows > 0) {
                 onResult(true, "Password berhasil diperbarui.")
             } else {

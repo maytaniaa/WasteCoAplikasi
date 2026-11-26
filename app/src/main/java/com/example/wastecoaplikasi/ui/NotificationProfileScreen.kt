@@ -6,10 +6,10 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.outlined.Edit
-import androidx.compose.material.icons.outlined.EmojiEvents
 import androidx.compose.material.icons.outlined.Logout
 import androidx.compose.material.icons.outlined.NotificationsActive
 import androidx.compose.material.icons.outlined.Schedule
@@ -23,6 +23,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.wastecoaplikasi.data.isExpiryReminderDue
@@ -121,8 +122,7 @@ fun NotificationScreen(
 @Composable
 fun ProfileScreen(
     userName: String,
-    ecoPoints: Int,
-    savedItemsCount: Int,
+    userEmail: String,
     onUpdateName: (String) -> Unit = {},
     onChangePassword: (String, String, (Boolean, String) -> Unit) -> Unit = { _, _, _ -> },
     onLogout: () -> Unit = {}
@@ -136,15 +136,7 @@ fun ProfileScreen(
     var confirmPassword by remember { mutableStateOf("") }
     var passwordFeedback by remember { mutableStateOf<Pair<Boolean, String>?>(null) }
     var showLogoutDialog by remember { mutableStateOf(false) }
-
-    val cermatPillars = listOf(
-        "C – Cek Notifikasi" to "Sistem peringatan otomatis H-3 kedaluwarsa",
-        "E – Evaluasi Insight" to "$savedItemsCount bahan terselamatkan dari pemborosan",
-        "R – Rekomendasi Resep" to "Generasi resep AI dari bahan mendekati expired",
-        "M – Manajemen Stok" to "Tracking inventaris & indikator visual masa simpan",
-        "A – Achievement Gamifikasi" to "Terkumpul $ecoPoints Eco-Points & Zero-Waste Streak",
-        "T – Target Perencanaan Belanja" to "Deteksi duplikasi stok & peringatan Overbuying"
-    )
+    var changingPassword by remember { mutableStateOf(false) }
 
     Column(
         modifier = Modifier
@@ -153,7 +145,7 @@ fun ProfileScreen(
             .verticalScroll(rememberScrollState())
             .padding(16.dp)
     ) {
-        Text("Profile & Gamification", fontSize = 22.sp, fontWeight = FontWeight.Bold, color = DarkText)
+        Text("Profile", fontSize = 22.sp, fontWeight = FontWeight.Bold, color = DarkText)
         Spacer(modifier = Modifier.height(14.dp))
 
         Card(
@@ -161,46 +153,19 @@ fun ProfileScreen(
             shape = RoundedCornerShape(18.dp),
             colors = CardDefaults.cardColors(containerColor = ForestGreen)
         ) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(20.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween
-            ) {
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(userName, color = Color.White, fontWeight = FontWeight.Bold, fontSize = 20.sp)
-                    Text("SDGs 12: Responsible Consumption", color = SoftSageCard, fontSize = 12.sp)
-                    Spacer(modifier = Modifier.height(8.dp))
-                    Text("$ecoPoints Eco-Points", color = AmberGold, fontWeight = FontWeight.Bold, fontSize = 22.sp)
-                }
-                Icon(Icons.Outlined.EmojiEvents, contentDescription = null, tint = AmberGold, modifier = Modifier.size(48.dp))
-            }
-        }
-
-        Spacer(modifier = Modifier.height(16.dp))
-        Text("Framework C.E.R.M.A.T", fontWeight = FontWeight.Bold, fontSize = 16.sp)
-        Spacer(modifier = Modifier.height(8.dp))
-
-        cermatPillars.forEach { (title, desc) ->
-            Card(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(vertical = 4.dp),
-                shape = RoundedCornerShape(12.dp),
-                colors = CardDefaults.cardColors(containerColor = Color.White)
-            ) {
-                Column(modifier = Modifier.padding(12.dp)) {
-                    Text(title, fontWeight = FontWeight.Bold, fontSize = 13.sp, color = ForestGreen)
-                    Text(desc, fontSize = 12.sp, color = Color.DarkGray)
-                }
+            Column(modifier = Modifier.padding(20.dp)) {
+                Text(userName, color = Color.White, fontWeight = FontWeight.Bold, fontSize = 20.sp)
+                Text(userEmail, color = SoftSageCard, fontSize = 14.sp)
             }
         }
 
         Spacer(modifier = Modifier.height(16.dp))
 
         OutlinedButton(
-            onClick = { showEditDialog = true },
+            onClick = {
+                newNameInput = userName
+                showEditDialog = true
+            },
             modifier = Modifier.fillMaxWidth(),
             shape = RoundedCornerShape(50),
             colors = ButtonDefaults.outlinedButtonColors(contentColor = ForestGreen)
@@ -227,6 +192,9 @@ fun ProfileScreen(
             Icon(Icons.Outlined.Lock, contentDescription = null, modifier = Modifier.size(18.dp))
             Spacer(modifier = Modifier.width(8.dp))
             Text("Change Password", fontWeight = FontWeight.SemiBold)
+        }
+        passwordFeedback?.takeIf { it.first }?.let { (_, message) ->
+            Text(message, color = ForestGreen, modifier = Modifier.padding(top = 4.dp))
         }
 
         Spacer(modifier = Modifier.height(8.dp))
@@ -259,10 +227,9 @@ fun ProfileScreen(
             },
             confirmButton = {
                 Button(
+                    enabled = newNameInput.isNotBlank() && newNameInput.trim() != userName,
                     onClick = {
-                        if (newNameInput.isNotBlank()) {
-                            onUpdateName(newNameInput.trim())
-                        }
+                        onUpdateName(newNameInput.trim())
                         showEditDialog = false
                     },
                     colors = ButtonDefaults.buttonColors(containerColor = ForestGreen)
@@ -280,7 +247,7 @@ fun ProfileScreen(
 
     if (showPasswordDialog) {
         AlertDialog(
-            onDismissRequest = { showPasswordDialog = false },
+            onDismissRequest = { if (!changingPassword) showPasswordDialog = false },
             containerColor = Color.White,
             title = { Text("Change Password", fontWeight = FontWeight.Bold) },
             text = {
@@ -289,6 +256,8 @@ fun ProfileScreen(
                         value = oldPassword,
                         onValueChange = { oldPassword = it },
                         label = { Text("Current Password") },
+                        enabled = !changingPassword,
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
                         visualTransformation = PasswordVisualTransformation(),
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth()
@@ -297,6 +266,8 @@ fun ProfileScreen(
                         value = newPassword,
                         onValueChange = { newPassword = it },
                         label = { Text("New Password") },
+                        enabled = !changingPassword,
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
                         visualTransformation = PasswordVisualTransformation(),
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth()
@@ -305,6 +276,8 @@ fun ProfileScreen(
                         value = confirmPassword,
                         onValueChange = { confirmPassword = it },
                         label = { Text("Confirm New Password") },
+                        enabled = !changingPassword,
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
                         visualTransformation = PasswordVisualTransformation(),
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth()
@@ -321,13 +294,19 @@ fun ProfileScreen(
             },
             confirmButton = {
                 Button(
+                    enabled = !changingPassword,
                     onClick = {
-                        if (newPassword != confirmPassword) {
+                        if (newPassword.trim() != confirmPassword.trim()) {
                             passwordFeedback = false to "Konfirmasi password baru tidak cocok."
                         } else {
+                            changingPassword = true
                             onChangePassword(oldPassword, newPassword) { success, message ->
+                                changingPassword = false
                                 passwordFeedback = success to message
                                 if (success) {
+                                    oldPassword = ""
+                                    newPassword = ""
+                                    confirmPassword = ""
                                     showPasswordDialog = false
                                 }
                             }
@@ -339,7 +318,7 @@ fun ProfileScreen(
                 }
             },
             dismissButton = {
-                TextButton(onClick = { showPasswordDialog = false }) {
+                TextButton(enabled = !changingPassword, onClick = { showPasswordDialog = false }) {
                     Text("Cancel", color = Color.Gray)
                 }
             }

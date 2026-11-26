@@ -777,7 +777,7 @@ private fun RecipeDetailPopupDialog(
                 colors = ButtonDefaults.buttonColors(containerColor = ForestGreen),
                 shape = RoundedCornerShape(50)
             ) {
-                Text("Cook & Use Stock (+Pts)", color = Color.White, fontWeight = FontWeight.SemiBold)
+                Text("Cook & Use Stock", color = Color.White, fontWeight = FontWeight.SemiBold)
             }
         },
         dismissButton = {
