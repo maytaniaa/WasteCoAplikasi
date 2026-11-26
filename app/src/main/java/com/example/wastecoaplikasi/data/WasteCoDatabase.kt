@@ -21,7 +21,8 @@ import java.util.concurrent.TimeUnit
         // Catatan: Jika di WasteCoEntities.kt kamu ada GamificationEntity atau ActivityLogEntity,
         // tambahkan koma di atas lalu tuliskan nama class-nya di sini juga.
     ],
-    version = 4,
+    // Naikkan versi database dari 4 ke 5 untuk kolom photoUri
+    version = 5,
     exportSchema = false
 )
 abstract class WasteCoDatabase : RoomDatabase() {
@@ -37,6 +38,13 @@ abstract class WasteCoDatabase : RoomDatabase() {
             }
         }
 
+        // Migrasi versi 4 ke 5 untuk kolom photoUri
+        internal val migration4To5 = object : Migration(4, 5) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE food_items ADD COLUMN photoUri TEXT")
+            }
+        }
+
         fun getDatabase(context: Context): WasteCoDatabase {
             return INSTANCE ?: synchronized(this) {
                 val instance = Room.databaseBuilder(
@@ -44,7 +52,9 @@ abstract class WasteCoDatabase : RoomDatabase() {
                     WasteCoDatabase::class.java,
                     "wasteco_database"
                 )
-                    .addMigrations(migration3To4)
+                    // === [DIUBAH: Daftarkan migration4To5] ===
+                    .addMigrations(migration3To4, migration4To5)
+                    // === [AKHIR UBAHAN] ===
                     .addCallback(SeedDatabaseCallback())
                     .fallbackToDestructiveMigration(dropAllTables = true)
                     .build()

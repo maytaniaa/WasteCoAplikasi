@@ -9,8 +9,10 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.outlined.ChevronRight
+import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.Restaurant
 import androidx.compose.material.icons.outlined.Schedule
 import androidx.compose.material3.*
@@ -26,6 +28,20 @@ import com.example.wastecoaplikasi.data.ExpiryStatus
 import com.example.wastecoaplikasi.data.FoodItemEntity
 import com.example.wastecoaplikasi.data.RecipeEntity
 
+// Helper hitung jumlah bahan resep yang tersedia di stok
+private fun countAvailableIngredients(
+    recipe: RecipeEntity,
+    foodList: List<FoodItemEntity>
+): Int {
+    return recipe.getIngredientsList().count { ing ->
+        val cleanIngredient = ing.substringBefore("(").trim()
+        foodList.any { fridge ->
+            ing.contains(fridge.name, ignoreCase = true) ||
+                    fridge.name.contains(cleanIngredient, ignoreCase = true)
+        }
+    }
+}
+
 @Composable
 fun RecipeScreen(
     foodList: List<FoodItemEntity>,
@@ -35,222 +51,304 @@ fun RecipeScreen(
     aiErrorMessage: String? = null,
     onDismissAiPopup: () -> Unit = {},
     onGenerateAi: () -> Unit = {},
-    onCookRecipe: (RecipeEntity) -> Unit = {}
+    onCookRecipe: (RecipeEntity) -> Unit = {},
+    // Parameter opsional untuk menyimpan status lintas halaman jika disambung dari MainActivity/ViewModel
+    externalDismissedRecipeIds: List<Int>? = null,
+    externalCookedAiRecipeIds: List<Int>? = null,
+    onDismissRecipeId: ((Int) -> Unit)? = null,
+    onMarkAiRecipeCookedId: ((Int) -> Unit)? = null
 ) {
     val urgentCount = foodList.count { it.getStatus() != ExpiryStatus.GOOD }
     var selectedRecipe by remember { mutableStateOf<RecipeEntity?>(null) }
 
-    LazyColumn(
-        modifier = Modifier
-            .fillMaxSize()
-            .background(CreamBg)
-            .padding(horizontal = 16.dp),
-        contentPadding = PaddingValues(vertical = 16.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp)
-    ) {
-        item {
-            Text(
-                "Let's Cook!",
-                fontSize = 22.sp,
-                fontWeight = FontWeight.Bold,
-                color = DarkText
-            )
-            Spacer(modifier = Modifier.height(12.dp))
+    // State halaman See More Recommended Recipes
+    var showSeeMoreRecommended by remember { mutableStateOf(false) }
 
-            // Banner AI Recommendation sesuai Figma
-            Card(
-                modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(20.dp),
-                colors = CardDefaults.cardColors(containerColor = SoftSageCard)
-            ) {
-                Column(modifier = Modifier.padding(16.dp)) {
-                    Text(
-                        "Make Recipe based on Your Fridge Stock",
-                        fontWeight = FontWeight.Bold,
-                        fontSize = 16.sp,
-                        color = DarkText
-                    )
-                    Spacer(modifier = Modifier.height(6.dp))
-                    Text(
-                        "AI will recommend recipes based on available ingredients, prioritizing those that are nearing their expiration date.",
-                        fontSize = 12.sp,
-                        color = DarkText
-                    )
-                    Spacer(modifier = Modifier.height(10.dp))
-                    Box(
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(50))
-                            .background(AlertRed)
-                            .padding(horizontal = 12.dp, vertical = 4.dp)
-                    ) {
-                        Text(
-                            "! $urgentCount Items to Use",
-                            color = Color.White,
-                            fontSize = 11.sp,
-                            fontWeight = FontWeight.Bold
-                        )
-                    }
-                    Spacer(modifier = Modifier.height(12.dp))
-                    Button(
-                        onClick = onGenerateAi,
-                        enabled = !isGeneratingAi,
-                        modifier = Modifier.fillMaxWidth(),
-                        colors = ButtonDefaults.buttonColors(containerColor = ForestGreen),
-                        shape = RoundedCornerShape(50)
-                    ) {
-                        if (isGeneratingAi) {
-                            CircularProgressIndicator(
-                                color = Color.White,
-                                modifier = Modifier.size(18.dp),
-                                strokeWidth = 2.dp
-                            )
-                            Spacer(modifier = Modifier.width(8.dp))
-                            Text(
-                                "Gemini AI sedang meracik resep...",
-                                color = Color.White,
-                                fontWeight = FontWeight.SemiBold
-                            )
-                        } else {
-                            Icon(
-                                Icons.Outlined.AutoAwesome,
-                                contentDescription = null,
-                                tint = Color.White,
-                                modifier = Modifier.size(18.dp)
-                            )
-                            Spacer(modifier = Modifier.width(8.dp))
-                            Text(
-                                "Create AI Recommendation",
-                                color = Color.White,
-                                fontWeight = FontWeight.SemiBold
-                            )
-                        }
-                    }
-                    aiErrorMessage?.let { msg ->
-                        Spacer(modifier = Modifier.height(8.dp))
-                        Text(
-                            text = msg,
-                            color = AlertRed,
-                            fontSize = 12.sp,
-                            fontWeight = FontWeight.SemiBold
-                        )
-                    }
-                }
-            }
+    // State untuk dismiss rekomendasi & perpindahan resep AI setelah dimasak
+    val localDismissedIds = remember { mutableStateListOf<Int>() }
+    val localCookedAiIds = remember { mutableStateListOf<Int>() }
 
-            Spacer(modifier = Modifier.height(18.dp))
-            Text(
-                "Recipe Recommendation",
-                fontWeight = FontWeight.Bold,
-                fontSize = 16.sp,
-                color = DarkText
-            )
-            Text("Based on Your Stock", fontSize = 12.sp, color = Color.Gray)
+    // Gunakan state eksternal jika diberikan, jika tidak pakai state lokal
+    val dismissedRecipeIds = externalDismissedRecipeIds ?: localDismissedIds
+    val cookedAiRecipeIds = externalCookedAiRecipeIds ?: localCookedAiIds
+
+    fun handleDismissRecipe(recipeId: Int) {
+        if (onDismissRecipeId != null) {
+            onDismissRecipeId(recipeId)
+        } else if (recipeId !in localDismissedIds) {
+            localDismissedIds.add(recipeId)
         }
+    }
 
-        items(recipes, key = { it.id }) { recipe ->
-            val ingredients = recipe.getIngredientsList()
-            val availableCount = ingredients.count { ing ->
-                foodList.any { fridge ->
-                    ing.contains(fridge.name, ignoreCase = true) ||
-                            fridge.name.contains(ing.substringBefore("(").trim(), ignoreCase = true)
-                }
+    fun handleMarkAiCooked(recipe: RecipeEntity) {
+        if (recipe.isAiGenerated) {
+            if (onMarkAiRecipeCookedId != null) {
+                onMarkAiRecipeCookedId(recipe.id)
+            } else if (recipe.id !in localCookedAiIds) {
+                localCookedAiIds.add(recipe.id)
             }
+        }
+    }
 
-            Card(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clickable { selectedRecipe = recipe },
-                shape = RoundedCornerShape(16.dp),
-                colors = CardDefaults.cardColors(containerColor = Color.White),
-                elevation = CardDefaults.cardElevation(2.dp)
-            ) {
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(14.dp)
+    fun handleResetDismissed() {
+        if (onDismissRecipeId == null) {
+            localDismissedIds.clear()
+        }
+    }
+
+    // 1. Resep AI yang belum dimasak -> tampil di Recommended Recipe
+    val activeAiRecipes = remember(recipes, cookedAiRecipeIds) {
+        recipes.filter { it.isAiGenerated && it.id !in cookedAiRecipeIds }
+    }
+
+    // 2. Resep database murni berdasarkan bahan yang ada di stok (bisa di-dismiss agar ganti kandidat)
+    val stockMatchedDbRecipes = remember(recipes, foodList, dismissedRecipeIds) {
+        recipes
+            .filter { !it.isAiGenerated && it.id !in dismissedRecipeIds }
+            .map { recipe -> recipe to countAvailableIngredients(recipe, foodList) }
+            .filter { (_, matchedCount) -> matchedCount > 0 }
+            .sortedByDescending { (_, matchedCount) -> matchedCount }
+            .map { (recipe, _) -> recipe }
+    }
+
+    // Gabungan Recommended Recipe (AI aktif + resep database yang cocok stok)
+    val recommendedRecipes = remember(activeAiRecipes, stockMatchedDbRecipes) {
+        activeAiRecipes + stockMatchedDbRecipes
+    }
+
+    // Batasi tampilan utama Recommended Recipe maksimal 2 item
+    val displayedRecommendedRecipes = remember(recommendedRecipes) {
+        recommendedRecipes.take(2)
+    }
+
+    // 3. Recipe Inspiration: tidak bergantung pada stok; berisi resep database umum + resep AI yang sudah dimasak
+    val inspirationRecipes = remember(recipes, activeAiRecipes, cookedAiRecipeIds) {
+        val activeAiIds = activeAiRecipes.map { it.id }.toSet()
+        val nonAiDbRecipes = recipes.filter { !it.isAiGenerated }
+        val cookedAiRecipes = recipes.filter { it.isAiGenerated && it.id in cookedAiRecipeIds }
+        (nonAiDbRecipes + cookedAiRecipes).filter { it.id !in activeAiIds }
+    }
+
+    // Tampilkan halaman khusus See More Recommended Recipes saat diklik
+    if (showSeeMoreRecommended) {
+        SeeMoreRecommendedRecipesScreen(
+            foodList = foodList,
+            recommendedRecipes = recommendedRecipes,
+            onBack = { showSeeMoreRecommended = false },
+            onDismissRecipe = { recipeId -> handleDismissRecipe(recipeId) },
+            onSelectRecipe = { recipe -> selectedRecipe = recipe }
+        )
+    } else {
+        LazyColumn(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(CreamBg)
+                .padding(horizontal = 16.dp),
+            contentPadding = PaddingValues(vertical = 16.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            item {
+                Text(
+                    "Let's Cook!",
+                    fontSize = 22.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = DarkText
+                )
+                Spacer(modifier = Modifier.height(12.dp))
+
+                // Banner AI Recommendation sesuai Figma
+                Card(
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(20.dp),
+                    colors = CardDefaults.cardColors(containerColor = SoftSageCard)
                 ) {
-                    // Baris atas kartu: Kategori di kiri, Badge "AI Based" di pojok kanan
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
+                    Column(modifier = Modifier.padding(16.dp)) {
                         Text(
-                            text = recipe.category.uppercase(),
-                            fontSize = 10.sp,
+                            "Make Recipe based on Your Fridge Stock",
                             fontWeight = FontWeight.Bold,
-                            color = AmberGold
+                            fontSize = 16.sp,
+                            color = DarkText
                         )
-
-                        if (recipe.isAiGenerated) {
-                            Surface(
-                                shape = RoundedCornerShape(50),
-                                color = ForestGreen
-                            ) {
-                                Text(
-                                    text = "AI Based",
-                                    fontSize = 10.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    color = Color.White,
-                                    modifier = Modifier.padding(horizontal = 9.dp, vertical = 3.dp)
-                                )
-                            }
-                        }
-                    }
-
-                    Spacer(modifier = Modifier.height(6.dp))
-
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
+                        Spacer(modifier = Modifier.height(6.dp))
+                        Text(
+                            "AI will recommend recipes based on available ingredients, prioritizing those that are nearing their expiration date.",
+                            fontSize = 12.sp,
+                            color = DarkText
+                        )
+                        Spacer(modifier = Modifier.height(10.dp))
                         Box(
                             modifier = Modifier
-                                .size(56.dp)
-                                .clip(RoundedCornerShape(14.dp))
-                                .background(SoftSageCard),
-                            contentAlignment = Alignment.Center
+                                .clip(RoundedCornerShape(50))
+                                .background(AlertRed)
+                                .padding(horizontal = 12.dp, vertical = 4.dp)
                         ) {
-                            Icon(
-                                Icons.Outlined.Restaurant,
-                                contentDescription = null,
-                                tint = ForestGreen
+                            Text(
+                                "! $urgentCount Items to Use",
+                                color = Color.White,
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.Bold
                             )
                         }
-                        Spacer(modifier = Modifier.width(12.dp))
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                recipe.title,
-                                fontWeight = FontWeight.Bold,
-                                fontSize = 15.sp,
-                                color = DarkText
-                            )
-                            Spacer(modifier = Modifier.height(4.dp))
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                Icon(
-                                    Icons.Outlined.Schedule,
-                                    contentDescription = null,
-                                    modifier = Modifier.size(13.dp),
-                                    tint = Color.Gray
+                        Spacer(modifier = Modifier.height(12.dp))
+                        Button(
+                            onClick = onGenerateAi,
+                            enabled = !isGeneratingAi,
+                            modifier = Modifier.fillMaxWidth(),
+                            colors = ButtonDefaults.buttonColors(containerColor = ForestGreen),
+                            shape = RoundedCornerShape(50)
+                        ) {
+                            if (isGeneratingAi) {
+                                CircularProgressIndicator(
+                                    color = Color.White,
+                                    modifier = Modifier.size(18.dp),
+                                    strokeWidth = 2.dp
                                 )
-                                Spacer(modifier = Modifier.width(4.dp))
-                                Text(recipe.cookingTime, fontSize = 12.sp, color = Color.Gray)
-                                Spacer(modifier = Modifier.width(12.dp))
+                                Spacer(modifier = Modifier.width(8.dp))
                                 Text(
-                                    text = "$availableCount/${ingredients.size} Ingredients",
-                                    fontSize = 12.sp,
-                                    fontWeight = FontWeight.Medium,
-                                    color = ForestGreen
+                                    "Gemini AI sedang meracik resep...",
+                                    color = Color.White,
+                                    fontWeight = FontWeight.SemiBold
+                                )
+                            } else {
+                                Icon(
+                                    Icons.Outlined.AutoAwesome,
+                                    contentDescription = null,
+                                    tint = Color.White,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                                Spacer(modifier = Modifier.width(8.dp))
+                                Text(
+                                    "Create AI Recommendation",
+                                    color = Color.White,
+                                    fontWeight = FontWeight.SemiBold
                                 )
                             }
                         }
-                        Icon(
-                            Icons.Outlined.ChevronRight,
-                            contentDescription = null,
-                            tint = Color.Gray
-                        )
+                        aiErrorMessage?.let { msg ->
+                            Spacer(modifier = Modifier.height(8.dp))
+                            Text(
+                                text = msg,
+                                color = AlertRed,
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                        }
                     }
                 }
+
+                Spacer(modifier = Modifier.height(18.dp))
+
+                // Header Recipe Recommendation dengan tombol See More
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column {
+                        Text(
+                            "Recipe Recommendation",
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 16.sp,
+                            color = DarkText
+                        )
+                        Text("Based on Your Stock", fontSize = 12.sp, color = Color.Gray)
+                    }
+
+                    if (recommendedRecipes.size > 2) {
+                        Row(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(8.dp))
+                                .clickable { showSeeMoreRecommended = true }
+                                .padding(horizontal = 4.dp, vertical = 2.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = "See More (${recommendedRecipes.size})",
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = ForestGreen
+                            )
+                            Icon(
+                                imageVector = Icons.Outlined.ChevronRight,
+                                contentDescription = "See More Recommended Recipes",
+                                tint = ForestGreen,
+                                modifier = Modifier.size(16.dp)
+                            )
+                        }
+                    }
+                }
+
+                // Pesan fallback jika belum ada resep yang cocok dengan stok
+                if (recommendedRecipes.isEmpty()) {
+                    Spacer(modifier = Modifier.height(8.dp))
+                    Card(
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(16.dp),
+                        colors = CardDefaults.cardColors(containerColor = Color.White),
+                        elevation = CardDefaults.cardElevation(1.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(14.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = "No stock-matched recipe right now. Generate AI or check inspiration below.",
+                                fontSize = 12.sp,
+                                color = Color.Gray,
+                                modifier = Modifier.weight(1f)
+                            )
+                            if (dismissedRecipeIds.isNotEmpty() && onDismissRecipeId == null) {
+                                TextButton(onClick = { handleResetDismissed() }) {
+                                    Text("Reset", color = ForestGreen, fontSize = 12.sp)
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            // Tampilkan maksimal 2 kartu di bagian utama Recommended Recipe] ===
+            items(displayedRecommendedRecipes, key = { "rec_${it.id}" }) { recipe ->
+                val ingredients = recipe.getIngredientsList()
+                val availableCount = countAvailableIngredients(recipe, foodList)
+
+                RecipeRecommendationCard(
+                    recipe = recipe,
+                    availableCount = availableCount,
+                    totalIngredients = ingredients.size,
+                    canDismiss = !recipe.isAiGenerated,
+                    onDismiss = { handleDismissRecipe(recipe.id) },
+                    onClick = { selectedRecipe = recipe }
+                )
+            }
+
+            // Bagian Recipe Inspiration di bawah (tidak difilter berdasarkan stok)
+            item {
+                Spacer(modifier = Modifier.height(12.dp))
+                Text(
+                    "Recipe Inspiration",
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 16.sp,
+                    color = DarkText
+                )
+                Text("Explore more recipe ideas", fontSize = 12.sp, color = Color.Gray)
+            }
+
+            items(inspirationRecipes, key = { "insp_${it.id}" }) { recipe ->
+                val ingredients = recipe.getIngredientsList()
+                val availableCount = countAvailableIngredients(recipe, foodList)
+
+                RecipeRecommendationCard(
+                    recipe = recipe,
+                    availableCount = availableCount,
+                    totalIngredients = ingredients.size,
+                    canDismiss = false,
+                    onDismiss = {},
+                    onClick = { selectedRecipe = recipe }
+                )
             }
         }
     }
@@ -262,6 +360,7 @@ fun RecipeScreen(
             foodList = foodList,
             onDismiss = onDismissAiPopup,
             onCookRecipe = {
+                handleMarkAiCooked(aiRecipe)
                 onCookRecipe(aiRecipe)
                 onDismissAiPopup()
             }
@@ -275,10 +374,197 @@ fun RecipeScreen(
             foodList = foodList,
             onDismiss = { selectedRecipe = null },
             onCookRecipe = {
+                handleMarkAiCooked(recipe)
                 onCookRecipe(recipe)
                 selectedRecipe = null
             }
         )
+    }
+}
+
+// Halaman See More Recommended Recipes
+@Composable
+private fun SeeMoreRecommendedRecipesScreen(
+    foodList: List<FoodItemEntity>,
+    recommendedRecipes: List<RecipeEntity>,
+    onBack: () -> Unit,
+    onDismissRecipe: (Int) -> Unit,
+    onSelectRecipe: (RecipeEntity) -> Unit
+) {
+    LazyColumn(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(CreamBg)
+            .padding(horizontal = 16.dp),
+        contentPadding = PaddingValues(vertical = 16.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp)
+    ) {
+        item {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                IconButton(onClick = onBack) {
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Outlined.ArrowBack,
+                        contentDescription = "Back",
+                        tint = DarkText
+                    )
+                }
+                Column {
+                    Text(
+                        text = "Recommended Recipes",
+                        fontSize = 20.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = DarkText
+                    )
+                    Text(
+                        text = "${recommendedRecipes.size} recipes matched with your stock",
+                        fontSize = 12.sp,
+                        color = Color.Gray
+                    )
+                }
+            }
+            Spacer(modifier = Modifier.height(6.dp))
+        }
+
+        items(recommendedRecipes, key = { "more_rec_${it.id}" }) { recipe ->
+            val ingredients = recipe.getIngredientsList()
+            val availableCount = countAvailableIngredients(recipe, foodList)
+
+            RecipeRecommendationCard(
+                recipe = recipe,
+                availableCount = availableCount,
+                totalIngredients = ingredients.size,
+                canDismiss = !recipe.isAiGenerated,
+                onDismiss = { onDismissRecipe(recipe.id) },
+                onClick = { onSelectRecipe(recipe) }
+            )
+        }
+    }
+}
+
+// Kartu resep terpisah dengan dukungan tombol dismiss
+@Composable
+private fun RecipeRecommendationCard(
+    recipe: RecipeEntity,
+    availableCount: Int,
+    totalIngredients: Int,
+    canDismiss: Boolean,
+    onDismiss: () -> Unit,
+    onClick: () -> Unit
+) {
+    Card(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable { onClick() },
+        shape = RoundedCornerShape(16.dp),
+        colors = CardDefaults.cardColors(containerColor = Color.White),
+        elevation = CardDefaults.cardElevation(2.dp)
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(14.dp)
+        ) {
+            // Baris atas kartu: Kategori di kiri, Badge "AI Based" & tombol Dismiss di kanan
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = recipe.category.uppercase(),
+                    fontSize = 10.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = AmberGold
+                )
+
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    if (recipe.isAiGenerated) {
+                        Surface(
+                            shape = RoundedCornerShape(50),
+                            color = ForestGreen
+                        ) {
+                            Text(
+                                text = "AI Based",
+                                fontSize = 10.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = Color.White,
+                                modifier = Modifier.padding(horizontal = 9.dp, vertical = 3.dp)
+                            )
+                        }
+                    }
+
+                    if (canDismiss) {
+                        if (recipe.isAiGenerated) {
+                            Spacer(modifier = Modifier.width(6.dp))
+                        }
+                        IconButton(
+                            onClick = onDismiss,
+                            modifier = Modifier.size(24.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Outlined.Close,
+                                contentDescription = "Dismiss Recipe",
+                                tint = Color.Gray,
+                                modifier = Modifier.size(16.dp)
+                            )
+                        }
+                    }
+                }
+            }
+
+            Spacer(modifier = Modifier.height(6.dp))
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(56.dp)
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(SoftSageCard),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        Icons.Outlined.Restaurant,
+                        contentDescription = null,
+                        tint = ForestGreen
+                    )
+                }
+                Spacer(modifier = Modifier.width(12.dp))
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        recipe.title,
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 15.sp,
+                        color = DarkText
+                    )
+                    Spacer(modifier = Modifier.height(4.dp))
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Icon(
+                            Icons.Outlined.Schedule,
+                            contentDescription = null,
+                            modifier = Modifier.size(13.dp),
+                            tint = Color.Gray
+                        )
+                        Spacer(modifier = Modifier.width(4.dp))
+                        Text(recipe.cookingTime, fontSize = 12.sp, color = Color.Gray)
+                        Spacer(modifier = Modifier.width(12.dp))
+                        Text(
+                            text = "$availableCount/$totalIngredients Ingredients",
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Medium,
+                            color = ForestGreen
+                        )
+                    }
+                }
+                Icon(
+                    Icons.Outlined.ChevronRight,
+                    contentDescription = null,
+                    tint = Color.Gray
+                )
+            }
+        }
     }
 }
 

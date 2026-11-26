@@ -60,6 +60,9 @@ fun WasteCoApp(vm: WasteCoViewModel = viewModel()) {
     var isAddingItem by remember { mutableStateOf(false) }
     var showNotificationScreen by remember { mutableStateOf(false) }
 
+    // Simpan sementara photoUri dari AddItemScreen saat Save ditekan
+    var pendingPhotoUri by remember { mutableStateOf<String?>(null) }
+
     val foodList by vm.foodList.collectAsState()
     val shoppingList by vm.shoppingList.collectAsState()
     val totalPoints by vm.totalPoints.collectAsState()
@@ -143,10 +146,18 @@ fun WasteCoApp(vm: WasteCoViewModel = viewModel()) {
                         currentTab = 1
                     }
                 )
+                // Sambungkan photoUri dari AddItemScreen ke vm.addFoodItem
                 isAddingItem -> AddItemScreen(
-                    onBack = { isAddingItem = false },
+                    onBack = {
+                        pendingPhotoUri = null
+                        isAddingItem = false
+                    },
+                    onSavePhotoUri = { uri ->
+                        pendingPhotoUri = uri
+                    },
                     onSaveItem = { name, amt, unit, cat, exp ->
-                        vm.addFoodItem(name, amt, unit, cat, exp)
+                        vm.addFoodItem(name, amt, unit, cat, exp, pendingPhotoUri)
+                        pendingPhotoUri = null
                     }
                 )
                 currentTab == 0 -> DashboardScreen(

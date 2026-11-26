@@ -164,7 +164,15 @@ class WasteCoViewModel(application: Application) : AndroidViewModel(application)
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), null)
 
     // --- FUNGSI 1: CRUD STOK KULKAS ---
-    fun addFoodItem(name: String, amount: Double, unit: String, category: String, expiryMillis: Long) {
+    // Tambah parameter opsional photoUri agar tersimpan ke FoodItemEntity
+    fun addFoodItem(
+        name: String,
+        amount: Double,
+        unit: String,
+        category: String,
+        expiryMillis: Long,
+        photoUri: String? = null
+    ) {
         viewModelScope.launch {
             dao.insertFood(
                 FoodItemEntity(
@@ -172,7 +180,8 @@ class WasteCoViewModel(application: Application) : AndroidViewModel(application)
                     amount = amount,
                     unit = unit,
                     category = category,
-                    expirationDateMillis = expiryMillis
+                    expirationDateMillis = expiryMillis,
+                    photoUri = photoUri
                 )
             )
         }
@@ -235,7 +244,7 @@ class WasteCoViewModel(application: Application) : AndroidViewModel(application)
         viewModelScope.launch {
             if (!dao.setPurchaseAndSyncToFridge(item.id, purchased)) {
                 val message = if (purchased) "Jumlah pembelian harus lebih dari nol."
-                    else "Pembelian lama atau stok yang sudah digunakan tidak bisa dibatalkan."
+                else "Pembelian lama atau stok yang sudah digunakan tidak bisa dibatalkan."
                 Toast.makeText(getApplication(), message, Toast.LENGTH_LONG).show()
             }
         }

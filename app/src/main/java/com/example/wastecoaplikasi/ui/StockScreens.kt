@@ -1,5 +1,20 @@
 package com.example.wastecoaplikasi.ui
 
+import android.graphics.BitmapFactory
+import android.net.Uri
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
+import androidx.core.content.FileProvider
+import java.io.File
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.*
@@ -23,6 +38,22 @@ import com.example.wastecoaplikasi.data.ExpiryStatus
 import com.example.wastecoaplikasi.data.FoodItemEntity
 import com.example.wastecoaplikasi.data.formatStockAmount
 import java.util.concurrent.TimeUnit
+
+// Helper membaca photoUri menjadi ImageBitmap
+@Composable
+private fun rememberStockItemBitmap(photoUri: String?): ImageBitmap? {
+    val context = LocalContext.current
+    return remember(photoUri) {
+        photoUri?.let { uriString ->
+            runCatching {
+                val uri = Uri.parse(uriString)
+                context.contentResolver.openInputStream(uri)?.use { stream ->
+                    BitmapFactory.decodeStream(stream)?.asImageBitmap()
+                }
+            }.getOrNull()
+        }
+    }
+}
 
 @Composable
 fun FridgeStockScreen(
@@ -54,7 +85,7 @@ fun FridgeStockScreen(
                 .padding(horizontal = 16.dp)
         ) {
             Spacer(modifier = Modifier.height(12.dp))
-            Text("Fridge Stock", fontSize = 22.sp, fontWeight = FontWeight.Bold, color = DarkText) //[cite: 3]
+            Text("Fridge Stock", fontSize = 22.sp, fontWeight = FontWeight.Bold, color = DarkText)
             Spacer(modifier = Modifier.height(12.dp))
 
             StockSummaryRow(
@@ -69,7 +100,7 @@ fun FridgeStockScreen(
             OutlinedTextField(
                 value = searchQuery,
                 onValueChange = { searchQuery = it },
-                placeholder = { Text("Search Ingredients") }, //[cite: 3]
+                placeholder = { Text("Search Ingredients") },
                 trailingIcon = { Icon(Icons.Outlined.Search, contentDescription = null) },
                 modifier = Modifier.fillMaxWidth(),
                 shape = RoundedCornerShape(50),
@@ -86,6 +117,8 @@ fun FridgeStockScreen(
                         ExpiryStatus.GOOD -> SageGreen
                     }
                     val days = item.getRemainingDays()
+                    // Ambil bitmap foto dari item.photoUri
+                    val photoBitmap = rememberStockItemBitmap(item.photoUri)
 
                     Card(
                         modifier = Modifier
@@ -108,7 +141,17 @@ fun FridgeStockScreen(
                                     .background(CreamBg),
                                 contentAlignment = Alignment.Center
                             ) {
-                                Icon(Icons.Outlined.Kitchen, contentDescription = null, tint = ForestGreen)
+                                // Tampilkan foto jika ada, jika tidak pakai ikon default
+                                if (photoBitmap != null) {
+                                    Image(
+                                        bitmap = photoBitmap,
+                                        contentDescription = item.name,
+                                        contentScale = ContentScale.Crop,
+                                        modifier = Modifier.fillMaxSize()
+                                    )
+                                } else {
+                                    Icon(Icons.Outlined.Kitchen, contentDescription = null, tint = ForestGreen)
+                                }
                             }
                             Spacer(modifier = Modifier.width(12.dp))
                             Column(modifier = Modifier.weight(1f)) {
@@ -116,8 +159,8 @@ fun FridgeStockScreen(
                                 Text(
                                     text = when {
                                         days < 0 -> "Expired ${-days}d ago"
-                                        days == 0L -> "Expired: Today" //[cite: 3]
-                                        days == 1L -> "Expired: Tomorrow" //[cite: 3]
+                                        days == 0L -> "Expired: Today"
+                                        days == 1L -> "Expired: Tomorrow"
                                         else -> "Expires in $days days"
                                     },
                                     fontSize = 12.sp,
@@ -157,10 +200,12 @@ fun FridgeStockScreen(
     }
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun AddItemScreen(
     onBack: () -> Unit,
-    onSaveItem: (String, Double, String, String, Long) -> Unit
+    onSaveItem: (String, Double, String, String, Long) -> Unit,
+    onSavePhotoUri: (String?) -> Unit = {}
 ) {
     var name by remember { mutableStateOf("") }
     var amount by remember { mutableStateOf("1") }
@@ -168,17 +213,119 @@ fun AddItemScreen(
     var daysUntilExpiry by remember { mutableStateOf("3") }
     var category by remember { mutableStateOf("Vegetables") }
 
+    val context = LocalContext.current
+    var selectedImageUri by remember { mutableStateOf<Uri?>(null) }
+
+    // State dialog pilihan sumber foto & URI kamera sementara
+    var showPhotoSourceDialog by remember { mutableStateOf(false) }
+    var pendingCameraUri by remember { mutableStateOf<Uri?>(null) }
+    var pendingCameraFile by remember { mutableStateOf<File?>(null) }
+
+    fun createCameraPhotoUri(): Pair<File, Uri> {
+        val dir = File(context.cacheDir, "camera_photos").apply { mkdirs() }
+        val file = File(dir, "food_${System.currentTimeMillis()}.jpg")
+        val uri = FileProvider.getUriForFile(
+            context,
+            "${context.packageName}.fileprovider",
+            file
+        )
+        return file to uri
+    }
+
+    fun persistImageToInternalStorage(sourceUri: Uri): String? {
+        return runCatching {
+            val savedDir = File(context.filesDir, "food_photos").apply { mkdirs() }
+            val destFile = File(savedDir, "item_${System.currentTimeMillis()}.jpg")
+            context.contentResolver.openInputStream(sourceUri)?.use { input ->
+                destFile.outputStream().use { output ->
+                    input.copyTo(output)
+                }
+            }
+            Uri.fromFile(destFile).toString()
+        }.getOrNull()
+    }
+
+    val photoPickerLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.PickVisualMedia()
+    ) { uri ->
+        if (uri != null) {
+            selectedImageUri = uri
+        }
+    }
+
+    // Launcher kamera menggunakan TakePicture
+    val cameraLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.TakePicture()
+    ) { success ->
+        if (success && pendingCameraUri != null) {
+            selectedImageUri = pendingCameraUri
+        } else {
+            pendingCameraFile?.delete()
+        }
+        pendingCameraFile = null
+    }
+
+    val previewBitmap: ImageBitmap? = remember(selectedImageUri) {
+        selectedImageUri?.let { uri ->
+            runCatching {
+                context.contentResolver.openInputStream(uri)?.use { stream ->
+                    BitmapFactory.decodeStream(stream)?.asImageBitmap()
+                }
+            }.getOrNull()
+        }
+    }
+
+    // Dialog pilih Galeri atau Kamera
+    if (showPhotoSourceDialog) {
+        AlertDialog(
+            onDismissRequest = { showPhotoSourceDialog = false },
+            containerColor = Color.White,
+            title = {
+                Text("Add Picture", fontWeight = FontWeight.Bold, fontSize = 16.sp, color = DarkText)
+            },
+            text = {
+                Text("Choose how you want to add the ingredient photo.", fontSize = 13.sp, color = Color.Gray)
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        showPhotoSourceDialog = false
+                        val (file, uri) = createCameraPhotoUri()
+                        pendingCameraFile = file
+                        pendingCameraUri = uri
+                        cameraLauncher.launch(uri)
+                    }
+                ) {
+                    Text("Camera", color = ForestGreen, fontWeight = FontWeight.SemiBold)
+                }
+            },
+            dismissButton = {
+                TextButton(
+                    onClick = {
+                        showPhotoSourceDialog = false
+                        photoPickerLauncher.launch(
+                            PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+                        )
+                    }
+                ) {
+                    Text("Gallery", color = DarkText, fontWeight = FontWeight.SemiBold)
+                }
+            }
+        )
+    }
+
     Column(
         modifier = Modifier
             .fillMaxSize()
             .background(CreamBg)
+            .verticalScroll(rememberScrollState())
             .padding(16.dp)
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             IconButton(onClick = onBack) {
                 Icon(Icons.AutoMirrored.Outlined.ArrowBack, contentDescription = "Back")
             }
-            Text("Add Item", fontSize = 20.sp, fontWeight = FontWeight.Bold) //[cite: 4]
+            Text("Add Item", fontSize = 20.sp, fontWeight = FontWeight.Bold)
         }
 
         Spacer(modifier = Modifier.height(12.dp))
@@ -190,11 +337,62 @@ fun AddItemScreen(
             elevation = CardDefaults.cardElevation(2.dp)
         ) {
             Column(modifier = Modifier.padding(20.dp)) {
-                Text("Item Name", fontWeight = FontWeight.SemiBold, fontSize = 13.sp) //[cite: 4]
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(84.dp)
+                            .clip(RoundedCornerShape(14.dp))
+                            .background(CreamBg)
+                            .border(1.dp, Color.LightGray, RoundedCornerShape(14.dp))
+                            .clickable { showPhotoSourceDialog = true },
+                        contentAlignment = Alignment.Center
+                    ) {
+                        if (previewBitmap != null) {
+                            Image(
+                                bitmap = previewBitmap,
+                                contentDescription = "Selected Food Picture",
+                                contentScale = ContentScale.Crop,
+                                modifier = Modifier.fillMaxSize()
+                            )
+                        } else {
+                            Icon(
+                                imageVector = Icons.Outlined.Image,
+                                contentDescription = "Add Picture",
+                                tint = DarkText,
+                                modifier = Modifier.size(28.dp)
+                            )
+                        }
+                    }
+
+                    Spacer(modifier = Modifier.width(14.dp))
+
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "Picture (Optional)",
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 14.sp,
+                            color = DarkText
+                        )
+                        Spacer(modifier = Modifier.height(4.dp))
+                        Text(
+                            text = "Pictures can help you identify food ingredients more easily.",
+                            fontSize = 12.sp,
+                            color = Color.Gray,
+                            lineHeight = 16.sp
+                        )
+                    }
+                }
+
+                Spacer(modifier = Modifier.height(16.dp))
+
+                Text("Item Name", fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
                 OutlinedTextField(
                     value = name,
                     onValueChange = { name = it },
-                    placeholder = { Text("Ex: Tomatoes, eggs, etc") }, //[cite: 4]
+                    placeholder = { Text("Ex: Tomatoes, eggs, etc") },
                     modifier = Modifier.fillMaxWidth(),
                     shape = RoundedCornerShape(12.dp)
                 )
@@ -203,7 +401,7 @@ fun AddItemScreen(
 
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     Column(modifier = Modifier.weight(1f)) {
-                        Text("Amount", fontWeight = FontWeight.SemiBold, fontSize = 13.sp) //[cite: 4]
+                        Text("Amount", fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
                         OutlinedTextField(
                             value = amount,
                             onValueChange = { amount = it },
@@ -226,7 +424,7 @@ fun AddItemScreen(
 
                 Spacer(modifier = Modifier.height(14.dp))
 
-                Text("Shelf Life (Days until Expiration)", fontWeight = FontWeight.SemiBold, fontSize = 13.sp) //[cite: 4]
+                Text("Shelf Life (Days until Expiration)", fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
                 OutlinedTextField(
                     value = daysUntilExpiry,
                     onValueChange = { daysUntilExpiry = it },
@@ -237,14 +435,66 @@ fun AddItemScreen(
 
                 Spacer(modifier = Modifier.height(14.dp))
 
-                Text("Category", fontWeight = FontWeight.SemiBold, fontSize = 13.sp) //[cite: 4]
-                OutlinedTextField(
-                    value = category,
-                    onValueChange = { category = it },
-                    placeholder = { Text("Choose Category") }, //[cite: 4]
-                    modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(12.dp)
-                )
+                // Category menjadi Dropdown
+                val categoryOptions = remember {
+                    listOf(
+                        "Vegetables",
+                        "Fruits",
+                        "Dairy & Eggs",
+                        "Meat & Poultry",
+                        "Seafood",
+                        "Grains & Pantry",
+                        "Beverages",
+                        "Condiments & Sauces",
+                        "Leftovers",
+                        "Other"
+                    )
+                }
+                var isCategoryExpanded by remember { mutableStateOf(false) }
+
+                Text("Category", fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
+                Spacer(modifier = Modifier.height(4.dp))
+                ExposedDropdownMenuBox(
+                    expanded = isCategoryExpanded,
+                    onExpandedChange = { isCategoryExpanded = !isCategoryExpanded },
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    OutlinedTextField(
+                        value = category,
+                        onValueChange = {},
+                        readOnly = true,
+                        singleLine = true,
+                        placeholder = { Text("Choose Category") },
+                        trailingIcon = {
+                            ExposedDropdownMenuDefaults.TrailingIcon(expanded = isCategoryExpanded)
+                        },
+                        modifier = Modifier
+                            .menuAnchor(MenuAnchorType.PrimaryNotEditable)
+                            .fillMaxWidth(),
+                        shape = RoundedCornerShape(12.dp),
+                        colors = OutlinedTextFieldDefaults.colors(
+                            focusedContainerColor = Color.White,
+                            unfocusedContainerColor = Color.White
+                        )
+                    )
+
+                    ExposedDropdownMenu(
+                        expanded = isCategoryExpanded,
+                        onDismissRequest = { isCategoryExpanded = false },
+                        containerColor = Color.White
+                    ) {
+                        categoryOptions.forEach { option ->
+                            DropdownMenuItem(
+                                text = { Text(option, fontSize = 14.sp, color = DarkText) },
+                                onClick = {
+                                    category = option
+                                    isCategoryExpanded = false
+                                },
+                                contentPadding = ExposedDropdownMenuDefaults.ItemContentPadding
+                            )
+                        }
+                    }
+                }
 
                 Spacer(modifier = Modifier.height(24.dp))
 
@@ -253,6 +503,8 @@ fun AddItemScreen(
                         if (name.isNotBlank()) {
                             val days = daysUntilExpiry.toLongOrNull() ?: 3L
                             val expiryMillis = System.currentTimeMillis() + TimeUnit.DAYS.toMillis(days) + TimeUnit.HOURS.toMillis(6)
+                            val savedPhotoUri = selectedImageUri?.let { persistImageToInternalStorage(it) }
+                            onSavePhotoUri(savedPhotoUri)
                             onSaveItem(name.trim(), amount.toDoubleOrNull() ?: 1.0, unit.ifBlank { "pcs" }, category, expiryMillis)
                             onBack()
                         }
@@ -263,7 +515,7 @@ fun AddItemScreen(
                     colors = ButtonDefaults.buttonColors(containerColor = AmberGold),
                     shape = RoundedCornerShape(50)
                 ) {
-                    Text("Save", color = DarkText, fontWeight = FontWeight.Bold, fontSize = 16.sp) //[cite: 4]
+                    Text("Save", color = DarkText, fontWeight = FontWeight.Bold, fontSize = 16.sp)
                 }
             }
         }
