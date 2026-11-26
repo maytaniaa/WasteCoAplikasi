@@ -203,9 +203,15 @@ fun WasteCoApp(vm: WasteCoViewModel = viewModel()) {
                     aiErrorMessage = vm.aiErrorMessage,
                     onDismissAiPopup = { vm.dismissAiPopup() },
                     onGenerateAi = { vm.generateAiRecipes(foodList) },
-                    // Otomatis masukkan bahan yang belum ada ke list belanjaan saat Cook dari RecipeScreen
                     onCookRecipe = { recipe ->
-                        vm.cookRecipeAndAddMissingToShopping(recipe, foodList)
+                        vm.cookRecipeAndDeductStock(recipe)
+                    },
+                    // Masukkan ke Shopping List hanya bahan kurang yang dicentang user
+                    onCookRecipeWithSelection = { recipe, selectedMissing ->
+                        vm.cookRecipeWithSelectedMissingToShopping(recipe, selectedMissing)
+                    },
+                    onAddSelectedToShoppingOnly = { selectedMissing ->
+                        vm.addSelectedIngredientsToShoppingOnly(selectedMissing)
                     },
                     externalDismissedRecipeIds = dismissedRecipeIds,
                     externalCookedAiRecipeIds = cookedAiRecipeIds,

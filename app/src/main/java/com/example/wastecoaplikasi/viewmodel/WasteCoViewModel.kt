@@ -21,7 +21,6 @@ import kotlinx.coroutines.launch
 class WasteCoViewModel(application: Application) : AndroidViewModel(application) {
     private val dao = WasteCoDatabase.getDatabase(application).wasteCoDao()
 
-    // Pastikan 10 katalog resep bawaan ter-seed ke database saat ViewModel dibuat
     init {
         viewModelScope.launch(Dispatchers.IO) {
             WasteCoDatabase.ensureRecipesPopulated(dao)
@@ -40,11 +39,9 @@ class WasteCoViewModel(application: Application) : AndroidViewModel(application)
     val savedCount: StateFlow<Int> = dao.observeSavedCount()
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), 8)
 
-    // Flow 10 Katalog Resep dari Room Database
     val allRecipes: StateFlow<List<RecipeEntity>> = dao.getAllRecipes()
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
-    // State Auth & Navigasi
     var userName by mutableStateOf("Qwerty")
     var isLoggedIn by mutableStateOf(false)
     var userEmail by mutableStateOf("")
@@ -89,14 +86,11 @@ class WasteCoViewModel(application: Application) : AndroidViewModel(application)
         }
     }
 
-    // State Modal Overbuying (Fungsi 3)
     var overbuyingExistingItem by mutableStateOf<FoodItemEntity?>(null)
     var pendingShoppingName by mutableStateOf("")
     var pendingShoppingAmount by mutableStateOf(1.0)
     var pendingShoppingUnit by mutableStateOf("pcs")
 
-    // State Resep AI (Tetap dipertahankan jika masih direferensikan)
-    // State Gemini AI Recipe Generator
     var isGeneratingAi by mutableStateOf(false)
     var aiPopupRecipe by mutableStateOf<RecipeEntity?>(null)
     var aiErrorMessage by mutableStateOf<String?>(null)
@@ -109,9 +103,7 @@ class WasteCoViewModel(application: Application) : AndroidViewModel(application)
 
             val result = GeminiRecipeService.generateRecipeFromStock(currentStock)
             result.onSuccess { newAiRecipe ->
-                // 1. Simpan ke Room Database agar muncul di halaman resep dengan badge "AI Based"
                 val insertedId = dao.insertSingleRecipe(newAiRecipe).toInt()
-                // 2. Munculkan Pop-up resep hasil Gemini AI secara otomatis
                 aiPopupRecipe = newAiRecipe.copy(id = insertedId)
             }.onFailure { error ->
                 aiErrorMessage = "Gagal menghasilkan resep AI: ${error.localizedMessage ?: "Periksa koneksi internet & API Key"}"
@@ -125,8 +117,6 @@ class WasteCoViewModel(application: Application) : AndroidViewModel(application)
         aiPopupRecipe = null
     }
 
-    // --- REKOMENDASI RESEP DINAMIS UNTUK DASHBOARD ---
-    // Mengembalikan Triple(ResepTerpilih, JumlahBahanTersediaDiKulkas, ApakahMemprioritaskanBahanKedaluwarsa)
     val dashboardRecommendedRecipe: StateFlow<Triple<RecipeEntity, Int, Boolean>?> = combine(
         foodList,
         allRecipes
@@ -134,7 +124,6 @@ class WasteCoViewModel(application: Application) : AndroidViewModel(application)
         if (recipes.isEmpty()) {
             null
         } else {
-            // Bahan yang mendekati kedaluwarsa (EXPIRED_SOON / USE_IMMEDIATELY)
             val urgentItems = currentStock.filter { it.getStatus() != ExpiryStatus.GOOD }
 
             val scoredRecipes = recipes.map { recipe ->
@@ -158,7 +147,6 @@ class WasteCoViewModel(application: Application) : AndroidViewModel(application)
             }
 
             if (urgentItems.isNotEmpty()) {
-                // PRIORITAS 1: Utamakan resep yang mengolah bahan mau kedaluwarsa, lalu bahan tersedia terbanyak
                 val bestUrgent = scoredRecipes.maxWithOrNull(
                     compareBy<Triple<RecipeEntity, Int, Int>> { it.second }
                         .thenBy { it.third }
@@ -166,15 +154,12 @@ class WasteCoViewModel(application: Application) : AndroidViewModel(application)
 
                 Triple(bestUrgent.first, bestUrgent.third, bestUrgent.second > 0)
             } else {
-                // PRIORITAS 2: Semua bahan masih GOOD -> tetap rekomendasikan resep dengan stok bahan terbanyak
                 val bestGood = scoredRecipes.maxByOrNull { it.third } ?: scoredRecipes.first()
                 Triple(bestGood.first, bestGood.third, false)
             }
         }
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), null)
 
-    // --- FUNGSI 1: CRUD STOK KULKAS ---
-    // Tambah parameter opsional photoUri agar tersimpan ke FoodItemEntity
     fun addFoodItem(
         name: String,
         amount: Double,
@@ -197,7 +182,6 @@ class WasteCoViewModel(application: Application) : AndroidViewModel(application)
         }
     }
 
-    // Gabungkan jumlah item baru ke stok yang sudah ada (Opsi 3)
     fun mergeFoodItemAmount(
         existingItem: FoodItemEntity,
         addedAmount: Double,
@@ -208,7 +192,6 @@ class WasteCoViewModel(application: Application) : AndroidViewModel(application)
             val currentInDb = dao.getFood(existingItem.id) ?: existingItem
             val updatedItem = currentInDb.copy(
                 amount = currentInDb.amount + addedAmount,
-                // Utamakan tanggal kedaluwarsa yang lebih cepat agar status urgensi tetap aman
                 expirationDateMillis = minOf(currentInDb.expirationDateMillis, newExpiryMillis),
                 photoUri = newPhotoUri ?: currentInDb.photoUri
             )
@@ -222,7 +205,83 @@ class WasteCoViewModel(application: Application) : AndroidViewModel(application)
         }
     }
 
-    // --- FUNGSI 2: MASAK RESEP & OTOMATIS POTONG STOK KULKAS ---
+    // Helper normalisasi & tambah ke Shopping List tanpa membuat baris duplikat
+    private fun normalizeShoppingName(raw: String): String {
+        return raw.trim().lowercase().replace(Regex("\\s+"), " ")
+    }
+
+    private suspend fun upsertShoppingItemWithoutDuplicate(
+        cleanName: String,
+        qtyAmount: Double,
+        qtyUnit: String,
+        checkOverbuying: Boolean
+    ) {
+        val normTarget = normalizeShoppingName(cleanName)
+        if (normTarget.isBlank()) return
+
+        val currentShopping = shoppingList.first()
+        val existingShopping = currentShopping.firstOrNull {
+            !it.isPurchased && normalizeShoppingName(it.name) == normTarget
+        }
+
+        if (existingShopping != null) {
+            dao.updateShoppingItem(
+                existingShopping.copy(amount = existingShopping.amount + qtyAmount)
+            )
+            return
+        }
+
+        if (checkOverbuying) {
+            val existingStock = dao.findExistingStock(cleanName)
+            if (existingStock != null) {
+                pendingShoppingName = cleanName
+                pendingShoppingAmount = qtyAmount
+                pendingShoppingUnit = qtyUnit
+                overbuyingExistingItem = existingStock
+                return
+            }
+        }
+
+        dao.insertShoppingItem(
+            ShoppingItemEntity(
+                name = cleanName,
+                amount = qtyAmount,
+                unit = qtyUnit
+            )
+        )
+    }
+
+    // Masukkan bahan yang dipilih ke Shopping List TANPA masak & TANPA memotong stok kulkas
+    fun addSelectedIngredientsToShoppingOnly(selectedIngredients: List<String>) {
+        viewModelScope.launch {
+            val addedNames = mutableListOf<String>()
+            for (rawIngredient in selectedIngredients.distinct()) {
+                val parsed = IngredientQuantity.parse(rawIngredient)
+                val cleanName = (parsed?.name ?: rawIngredient.substringBefore("(")).trim()
+                if (cleanName.isBlank()) continue
+
+                val qtyAmount = parsed?.amount?.takeIf { it > 0.0 } ?: 1.0
+                val qtyUnit = parsed?.unit?.takeIf { it.isNotBlank() } ?: "pcs"
+                addedNames.add(cleanName)
+
+                upsertShoppingItemWithoutDuplicate(
+                    cleanName = cleanName,
+                    qtyAmount = qtyAmount,
+                    qtyUnit = qtyUnit,
+                    checkOverbuying = false
+                )
+            }
+
+            if (addedNames.isNotEmpty()) {
+                Toast.makeText(
+                    getApplication(),
+                    "Ditambahkan ke list belanjaan (${addedNames.joinToString(", ")}) tanpa mengurangi stok.",
+                    Toast.LENGTH_LONG
+                ).show()
+            }
+        }
+    }
+
     fun cookRecipeAndDeductStock(recipe: RecipeEntity) {
         viewModelScope.launch {
             val ingredients = recipe.getIngredientsList()
@@ -237,7 +296,49 @@ class WasteCoViewModel(application: Application) : AndroidViewModel(application)
         }
     }
 
-    // Deteksi bahan yang tidak punya / belum ada di stok saat Cook & masukkan ke Shopping List
+    // Cegah duplikat saat memasukkan bahan pilihan ke Shopping List saat Cook
+    fun cookRecipeWithSelectedMissingToShopping(
+        recipe: RecipeEntity,
+        selectedMissingIngredients: List<String>
+    ) {
+        viewModelScope.launch {
+            val ingredients = recipe.getIngredientsList()
+            val addedNames = mutableListOf<String>()
+
+            for (rawIngredient in selectedMissingIngredients.distinct()) {
+                val parsed = IngredientQuantity.parse(rawIngredient)
+                val cleanName = (parsed?.name ?: rawIngredient.substringBefore("(")).trim()
+                if (cleanName.isBlank()) continue
+
+                val qtyAmount = parsed?.amount?.takeIf { it > 0.0 } ?: 1.0
+                val qtyUnit = parsed?.unit?.takeIf { it.isNotBlank() } ?: "pcs"
+                addedNames.add(cleanName)
+
+                upsertShoppingItemWithoutDuplicate(
+                    cleanName = cleanName,
+                    qtyAmount = qtyAmount,
+                    qtyUnit = qtyUnit,
+                    checkOverbuying = true
+                )
+            }
+
+            val used = dao.cookRecipeAndConsumeIngredients(ingredients)
+            if (addedNames.isNotEmpty()) {
+                Toast.makeText(
+                    getApplication(),
+                    "Dimasak ($used/${ingredients.size} stok terpakai). Ditambahkan ke list: ${addedNames.joinToString(", ")}.",
+                    Toast.LENGTH_LONG
+                ).show()
+            } else if (used < ingredients.size) {
+                Toast.makeText(
+                    getApplication(),
+                    "Stok dipotong untuk ${used}/${ingredients.size} bahan. Periksa stok, takaran, dan satuan bahan lainnya.",
+                    Toast.LENGTH_LONG
+                ).show()
+            }
+        }
+    }
+
     fun cookRecipeAndAddMissingToShopping(
         recipe: RecipeEntity,
         currentStock: List<FoodItemEntity> = foodList.value
@@ -265,21 +366,12 @@ class WasteCoViewModel(application: Application) : AndroidViewModel(application)
                     val qtyUnit = parsed?.unit?.takeIf { it.isNotBlank() } ?: "pcs"
                     missingNames.add(cleanName)
 
-                    val existing = dao.findExistingStock(cleanName)
-                    if (existing != null) {
-                        pendingShoppingName = cleanName
-                        pendingShoppingAmount = qtyAmount
-                        pendingShoppingUnit = qtyUnit
-                        overbuyingExistingItem = existing
-                    } else {
-                        dao.insertShoppingItem(
-                            ShoppingItemEntity(
-                                name = cleanName,
-                                amount = qtyAmount,
-                                unit = qtyUnit
-                            )
-                        )
-                    }
+                    upsertShoppingItemWithoutDuplicate(
+                        cleanName = cleanName,
+                        qtyAmount = qtyAmount,
+                        qtyUnit = qtyUnit,
+                        checkOverbuying = true
+                    )
                 }
             }
 
@@ -303,7 +395,6 @@ class WasteCoViewModel(application: Application) : AndroidViewModel(application)
         }
     }
 
-    // --- FUNGSI 3: TARGET BELANJA & DETEKSI OVERBUYING ---
     fun attemptAddShoppingItem(name: String, amount: Double, unit: String) {
         viewModelScope.launch {
             val existing = dao.findExistingStock(name.trim())
@@ -313,19 +404,23 @@ class WasteCoViewModel(application: Application) : AndroidViewModel(application)
                 pendingShoppingUnit = unit
                 overbuyingExistingItem = existing
             } else {
-                dao.insertShoppingItem(ShoppingItemEntity(name = name.trim(), amount = amount, unit = unit))
+                upsertShoppingItemWithoutDuplicate(
+                    cleanName = name.trim(),
+                    qtyAmount = amount,
+                    qtyUnit = unit,
+                    checkOverbuying = false
+                )
             }
         }
     }
 
     fun confirmBuyAnyway() {
         viewModelScope.launch {
-            dao.insertShoppingItem(
-                ShoppingItemEntity(
-                    name = pendingShoppingName,
-                    amount = pendingShoppingAmount,
-                    unit = pendingShoppingUnit
-                )
+            upsertShoppingItemWithoutDuplicate(
+                cleanName = pendingShoppingName,
+                qtyAmount = pendingShoppingAmount,
+                qtyUnit = pendingShoppingUnit,
+                checkOverbuying = false
             )
             overbuyingExistingItem = null
         }
