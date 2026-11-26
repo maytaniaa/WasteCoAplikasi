@@ -16,6 +16,9 @@ import com.example.wastecoaplikasi.data.passwordChangeError
 import com.example.wastecoaplikasi.data.RecipeEntity
 import com.example.wastecoaplikasi.data.ShoppingItemEntity
 import com.example.wastecoaplikasi.data.WasteCoDatabase
+import com.example.wastecoaplikasi.data.activeRecipeStock
+import com.example.wastecoaplikasi.data.offlineRecipe
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.*
 import kotlinx.coroutines.launch
 
@@ -87,21 +90,36 @@ class WasteCoViewModel(application: Application) : AndroidViewModel(application)
 
     fun generateAiRecipes(currentStock: List<FoodItemEntity>) {
         if (isGeneratingAi) return
+        val stock = activeRecipeStock(currentStock)
+        if (stock.isEmpty()) {
+            aiErrorMessage = "Tambahkan bahan aktif ke stok untuk membuat rekomendasi."
+            return
+        }
+
+        isGeneratingAi = true
+        aiErrorMessage = null
+        aiPopupRecipe = null
         viewModelScope.launch {
-            isGeneratingAi = true
-            aiErrorMessage = null
-
-            val result = GeminiRecipeService.generateRecipeFromStock(currentStock)
-            result.onSuccess { newAiRecipe ->
-                // 1. Simpan ke Room Database agar muncul di halaman resep dengan badge "AI Based"
-                val insertedId = dao.insertSingleRecipe(newAiRecipe).toInt()
-                // 2. Munculkan Pop-up resep hasil Gemini AI secara otomatis
-                aiPopupRecipe = newAiRecipe.copy(id = insertedId)
-            }.onFailure { error ->
-                aiErrorMessage = "Gagal menghasilkan resep AI: ${error.localizedMessage ?: "Periksa koneksi internet & API Key"}"
+            try {
+                val generated = GeminiRecipeService.generateRecipeFromStock(stock).getOrNull()
+                if (generated != null) {
+                    aiPopupRecipe = generated.copy(id = dao.insertSingleRecipe(generated).toInt())
+                } else {
+                    val fallback = offlineRecipe(allRecipes.value, stock)
+                    aiPopupRecipe = fallback
+                    aiErrorMessage = if (fallback != null) {
+                        "Gemini sedang tidak tersedia. Menampilkan resep dari katalog offline."
+                    } else {
+                        "Gemini sedang tidak tersedia. Coba lagi atau buka katalog resep."
+                    }
+                }
+            } catch (error: CancellationException) {
+                throw error
+            } catch (_: Exception) {
+                aiErrorMessage = "Resep tidak dapat disimpan. Silakan coba lagi."
+            } finally {
+                isGeneratingAi = false
             }
-
-            isGeneratingAi = false
         }
     }
 

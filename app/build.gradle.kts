@@ -4,6 +4,11 @@ plugins {
     id("com.google.devtools.ksp") version "2.3.6"
 }
 
+val geminiDebugKey = providers.gradleProperty("wastecoGeminiApiKey")
+    .orElse(providers.environmentVariable("WASTECO_GEMINI_API_KEY"))
+    .orElse("")
+    .map { key -> key.trim().takeIf { it.matches(Regex("[A-Za-z0-9._-]+")) }.orEmpty() }
+
 android {
     namespace = "com.example.wastecoaplikasi"
     compileSdk {
@@ -18,9 +23,13 @@ android {
         versionName = "1.0"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+        buildConfigField("String", "GEMINI_API_KEY", "\"\"")
     }
 
     buildTypes {
+        debug {
+            buildConfigField("String", "GEMINI_API_KEY", "\"${geminiDebugKey.get()}\"")
+        }
         release {
             optimization {
                 enable = false
@@ -33,6 +42,7 @@ android {
     }
     buildFeatures {
         compose = true
+        buildConfig = true
     }
 }
 

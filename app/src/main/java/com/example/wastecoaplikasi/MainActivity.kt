@@ -226,7 +226,7 @@ fun WasteCoApp(
                     onDismissAiPopup = { vm.dismissAiPopup() },
                     onGenerateAi = {
                         val candidates = focusedStock.ifEmpty { foodList }
-                        vm.generateAiRecipes(candidates.filter { it.expirationDateMillis >= System.currentTimeMillis() })
+                        vm.generateAiRecipes(candidates)
                     },
                     onCookRecipe = { recipe -> vm.cookRecipeAndAddMissingToShopping(recipe, foodList) },
                     externalDismissedRecipeIds = dismissedRecipeIds,
