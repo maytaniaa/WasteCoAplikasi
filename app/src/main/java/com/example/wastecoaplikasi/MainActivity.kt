@@ -171,17 +171,24 @@ fun WasteCoApp(vm: WasteCoViewModel = viewModel()) {
                     onGenerateAi = { vm.generateAiRecipes(foodList) },
                     onCookRecipe = { vm.cookRecipeAndDeductStock(it) }
                 )
-                currentTab == 3 -> ShoppingScreen(
-                    foodList = foodList,
-                    shoppingList = shoppingList,
-                    overbuyingItem = vm.overbuyingExistingItem,
-                    pendingAmountText = "${vm.pendingShoppingAmount.toInt()} ${vm.pendingShoppingUnit}",
-                    onAddShopping = { n, a, u -> vm.attemptAddShoppingItem(n, a, u) },
-                    onTogglePurchased = { vm.toggleShoppingPurchased(it) },
-                    onDeleteShopping = { vm.deleteShoppingItem(it) },
-                    onConfirmBuyAnyway = { vm.confirmBuyAnyway() },
-                    onDismissOverbuying = { vm.dismissOverbuyingModal() }
-                )
+                currentTab == 3 -> {
+                    val formattedPendingAmt = if (vm.pendingShoppingAmount % 1.0 == 0.0) {
+                        vm.pendingShoppingAmount.toInt().toString()
+                    } else {
+                        vm.pendingShoppingAmount.toString()
+                    }
+                    ShoppingScreen(
+                        foodList = foodList,
+                        shoppingList = shoppingList,
+                        overbuyingItem = vm.overbuyingExistingItem,
+                        pendingAmountText = "$formattedPendingAmt ${vm.pendingShoppingUnit}",
+                        onAddShopping = { n, a, u -> vm.attemptAddShoppingItem(n, a, u) },
+                        onTogglePurchased = { vm.toggleShoppingPurchased(it) },
+                        onDeleteShopping = { vm.deleteShoppingItem(it) },
+                        onConfirmBuyAnyway = { vm.confirmBuyAnyway() },
+                        onDismissOverbuying = { vm.dismissOverbuyingModal() }
+                    )
+                }
                 currentTab == 4 -> ProfileScreen(
                     userName = vm.userName,
                     ecoPoints = totalPoints,
