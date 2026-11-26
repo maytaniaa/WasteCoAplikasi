@@ -63,10 +63,36 @@ abstract class WasteCoDatabase : RoomDatabase() {
             }
         }
 
+        // Perbaiki inferensi tipe & isi resep bawaan yang belum ada di tabel recipes
         // Dipanggil oleh WasteCoViewModel agar 10 katalog resep otomatis terisi ke database
         suspend fun ensureRecipesPopulated(dao: WasteCoDao) {
+            val defaults = defaultTenRecipes()
             if (dao.getRecipeCount() == 0) {
-                dao.insertRecipes(defaultTenRecipes())
+                dao.insertRecipes(defaults)
+                return
+            }
+
+            val existingTitles: Set<String> = INSTANCE?.let { db ->
+                runCatching {
+                    val titles = mutableSetOf<String>()
+                    db.openHelper.readableDatabase.query("SELECT title FROM recipes").use { cursor ->
+                        val titleIdx = cursor.getColumnIndex("title")
+                        if (titleIdx >= 0) {
+                            while (cursor.moveToNext()) {
+                                val rawTitle = cursor.getString(titleIdx)
+                                if (!rawTitle.isNullOrBlank()) {
+                                    titles.add(rawTitle.trim().lowercase())
+                                }
+                            }
+                        }
+                    }
+                    titles.toSet()
+                }.getOrElse { emptySet<String>() }
+            } ?: emptySet<String>()
+
+            val missingDefaults = defaults.filter { it.title.trim().lowercase() !in existingTitles }
+            if (missingDefaults.isNotEmpty()) {
+                dao.insertRecipes(missingDefaults)
             }
         }
 

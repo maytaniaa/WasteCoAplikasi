@@ -13,11 +13,19 @@ import com.example.wastecoaplikasi.data.GeminiRecipeService
 import com.example.wastecoaplikasi.data.RecipeEntity
 import com.example.wastecoaplikasi.data.ShoppingItemEntity
 import com.example.wastecoaplikasi.data.WasteCoDatabase
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.*
 import kotlinx.coroutines.launch
 
 class WasteCoViewModel(application: Application) : AndroidViewModel(application) {
     private val dao = WasteCoDatabase.getDatabase(application).wasteCoDao()
+
+    // Pastikan 10 katalog resep bawaan ter-seed ke database saat ViewModel dibuat
+    init {
+        viewModelScope.launch(Dispatchers.IO) {
+            WasteCoDatabase.ensureRecipesPopulated(dao)
+        }
+    }
 
     val foodList: StateFlow<List<FoodItemEntity>> = dao.observeAllFood()
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
@@ -79,6 +87,7 @@ class WasteCoViewModel(application: Application) : AndroidViewModel(application)
             }
         }
     }
+
     // State Modal Overbuying (Fungsi 3)
     var overbuyingExistingItem by mutableStateOf<FoodItemEntity?>(null)
     var pendingShoppingName by mutableStateOf("")
