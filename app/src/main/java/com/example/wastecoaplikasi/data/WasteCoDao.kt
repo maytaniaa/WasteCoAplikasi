@@ -154,6 +154,13 @@ interface WasteCoDao {
     @Query("SELECT * FROM users WHERE LOWER(email) = LOWER(:email) AND password = :password LIMIT 1")
     suspend fun loginUser(email: String, password: String): UserEntity?
 
+    @Query("UPDATE users SET password = :newPassword WHERE LOWER(email) = LOWER(:email) AND password = :oldPassword")
+    suspend fun updateUserPasswordByEmail(email: String, oldPassword: String, newPassword: String): Int
+
+    @Query("UPDATE users SET fullName = :newName WHERE LOWER(email) = LOWER(:email)")
+    suspend fun updateUserNameByEmail(email: String, newName: String)
+
+
     // --- KATALOG RESEP MAKANAN ---
     @Query("SELECT COUNT(*) FROM recipes")
     suspend fun getRecipeCount(): Int

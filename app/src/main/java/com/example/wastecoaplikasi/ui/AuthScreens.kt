@@ -92,7 +92,7 @@ fun SplashScreen(onFinished: () -> Unit) {
 }
 
 @Composable
-fun AuthScreen(onLoginSuccess: (String) -> Unit) {
+fun AuthScreen(onLoginSuccess: (String, String) -> Unit) {
     val context = LocalContext.current
     val dao = remember { WasteCoDatabase.getDatabase(context).wasteCoDao() }
     val coroutineScope = rememberCoroutineScope()
@@ -336,7 +336,7 @@ fun AuthScreen(onLoginSuccess: (String) -> Unit) {
                             if (verifiedUser != null) {
                                 isErrorFeedback = false
                                 feedbackMessage = null
-                                onLoginSuccess(verifiedUser.fullName)
+                                onLoginSuccess(verifiedUser.fullName, verifiedUser.email)
                             } else {
                                 isErrorFeedback = true
                                 feedbackMessage = "Password salah. Silakan coba lagi."

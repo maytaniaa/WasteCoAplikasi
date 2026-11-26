@@ -8,11 +8,15 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
+import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.EmojiEvents
+import androidx.compose.material.icons.outlined.Logout
 import androidx.compose.material.icons.outlined.NotificationsActive
 import androidx.compose.material.icons.outlined.Schedule
+import androidx.compose.material.icons.outlined.Lock
+import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.material3.*
-import androidx.compose.runtime.Composable
+import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -46,16 +50,18 @@ fun NotificationScreen(
             horizontalArrangement = Arrangement.SpaceBetween
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Outlined.ArrowBack, contentDescription = "Back") }
-                Text("Notification", fontSize = 20.sp, fontWeight = FontWeight.Bold) //[cite: 5]
+                IconButton(onClick = onBack) {
+                    Icon(Icons.AutoMirrored.Outlined.ArrowBack, contentDescription = "Back")
+                }
+                Text("Notification", fontSize = 20.sp, fontWeight = FontWeight.Bold)
             }
             OutlinedButton(
                 onClick = {
                     val names = urgentItems.take(2).joinToString(", ") { it.name }.ifBlank { "Tomatoes" }
                     ExpirationCheckWorker.triggerLocalNotification(
                         context,
-                        "Don't Let Food Go to Waste!", //[cite: 5]
-                        "Some of your food items ($names) are nearing their expiration date." //[cite: 5]
+                        "Don't Let Food Go to Waste!",
+                        "Some of your food items ($names) are nearing their expiration date."
                     )
                 },
                 shape = RoundedCornerShape(50)
@@ -67,10 +73,9 @@ fun NotificationScreen(
         }
 
         Spacer(modifier = Modifier.height(16.dp))
-        Text("Today", fontWeight = FontWeight.Bold, fontSize = 18.sp) //[cite: 5]
+        Text("Today", fontWeight = FontWeight.Bold, fontSize = 18.sp)
         Spacer(modifier = Modifier.height(10.dp))
 
-        // Kartu Notifikasi sesuai Figma[cite: 5]
         Card(
             modifier = Modifier
                 .fillMaxWidth()
@@ -91,10 +96,10 @@ fun NotificationScreen(
                 }
                 Spacer(modifier = Modifier.width(12.dp))
                 Column(modifier = Modifier.weight(1f)) {
-                    Text("Don't Let Food Go to Waste!", fontWeight = FontWeight.Bold, fontSize = 15.sp) //[cite: 5]
+                    Text("Don't Let Food Go to Waste!", fontWeight = FontWeight.Bold, fontSize = 15.sp)
                     Spacer(modifier = Modifier.height(4.dp))
                     Text(
-                        "Some of your food items (${urgentItems.size} items) are nearing their expiration date. Check your fridge and use them before they go to waste!", //[cite: 5]
+                        "Some of your food items (${urgentItems.size} items) are nearing their expiration date. Check your fridge and use them before they go to waste!",
                         fontSize = 12.sp,
                         color = Color.DarkGray
                     )
@@ -103,8 +108,8 @@ fun NotificationScreen(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceBetween
                     ) {
-                        Text("See items ->", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = ForestGreen) //[cite: 5]
-                        Text("10.30", fontSize = 11.sp, color = Color.Gray) //[cite: 5]
+                        Text("See items ->", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = ForestGreen)
+                        Text("10.30", fontSize = 11.sp, color = Color.Gray)
                     }
                 }
             }
@@ -116,15 +121,28 @@ fun NotificationScreen(
 fun ProfileScreen(
     userName: String,
     ecoPoints: Int,
-    savedItemsCount: Int
+    savedItemsCount: Int,
+    onUpdateName: (String) -> Unit = {},
+    onChangePassword: (String, String, (Boolean, String) -> Unit) -> Unit = { _, _, _ -> },
+    onLogout: () -> Unit = {}
 ) {
+    var showEditDialog by remember { mutableStateOf(false) }
+    var newNameInput by remember(userName) { mutableStateOf(userName) }
+
+    var showPasswordDialog by remember { mutableStateOf(false) }
+    var oldPassword by remember { mutableStateOf("") }
+    var newPassword by remember { mutableStateOf("") }
+    var confirmPassword by remember { mutableStateOf("") }
+    var passwordFeedback by remember { mutableStateOf<Pair<Boolean, String>?>(null) }
+    var showLogoutDialog by remember { mutableStateOf(false) }
+
     val cermatPillars = listOf(
-        "C – Cek Notifikasi" to "Sistem peringatan otomatis H-3 kedaluwarsa", //[cite: 1]
-        "E – Evaluasi Insight" to "$savedItemsCount bahan terselamatkan dari pemborosan", //[cite: 1]
-        "R – Rekomendasi Resep" to "Generasi resep AI dari bahan mendekati expired", //[cite: 1]
-        "M – Manajemen Stok" to "Tracking inventaris & indikator visual masa simpan", //[cite: 1]
-        "A – Achievement Gamifikasi" to "Terkumpul $ecoPoints Eco-Points & Zero-Waste Streak", //[cite: 1]
-        "T – Target Perencanaan Belanja" to "Deteksi duplikasi stok & peringatan Overbuying" //[cite: 1]
+        "C – Cek Notifikasi" to "Sistem peringatan otomatis H-3 kedaluwarsa",
+        "E – Evaluasi Insight" to "$savedItemsCount bahan terselamatkan dari pemborosan",
+        "R – Rekomendasi Resep" to "Generasi resep AI dari bahan mendekati expired",
+        "M – Manajemen Stok" to "Tracking inventaris & indikator visual masa simpan",
+        "A – Achievement Gamifikasi" to "Terkumpul $ecoPoints Eco-Points & Zero-Waste Streak",
+        "T – Target Perencanaan Belanja" to "Deteksi duplikasi stok & peringatan Overbuying"
     )
 
     Column(
@@ -143,13 +161,15 @@ fun ProfileScreen(
             colors = CardDefaults.cardColors(containerColor = ForestGreen)
         ) {
             Row(
-                modifier = Modifier.padding(20.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(20.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
-                Column {
+                Column(modifier = Modifier.weight(1f)) {
                     Text(userName, color = Color.White, fontWeight = FontWeight.Bold, fontSize = 20.sp)
-                    Text("SDGs 12: Responsible Consumption", color = SoftSageCard, fontSize = 12.sp) //[cite: 1]
+                    Text("SDGs 12: Responsible Consumption", color = SoftSageCard, fontSize = 12.sp)
                     Spacer(modifier = Modifier.height(8.dp))
                     Text("$ecoPoints Eco-Points", color = AmberGold, fontWeight = FontWeight.Bold, fontSize = 22.sp)
                 }
@@ -158,7 +178,7 @@ fun ProfileScreen(
         }
 
         Spacer(modifier = Modifier.height(16.dp))
-        Text("Framework C.E.R.M.A.T", fontWeight = FontWeight.Bold, fontSize = 16.sp) //[cite: 1]
+        Text("Framework C.E.R.M.A.T", fontWeight = FontWeight.Bold, fontSize = 16.sp)
         Spacer(modifier = Modifier.height(8.dp))
 
         cermatPillars.forEach { (title, desc) ->
@@ -175,5 +195,187 @@ fun ProfileScreen(
                 }
             }
         }
+
+        Spacer(modifier = Modifier.height(16.dp))
+
+        OutlinedButton(
+            onClick = { showEditDialog = true },
+            modifier = Modifier.fillMaxWidth(),
+            shape = RoundedCornerShape(50),
+            colors = ButtonDefaults.outlinedButtonColors(contentColor = ForestGreen)
+        ) {
+            Icon(Icons.Outlined.Edit, contentDescription = null, modifier = Modifier.size(18.dp))
+            Spacer(modifier = Modifier.width(8.dp))
+            Text("Edit Profile Name", fontWeight = FontWeight.SemiBold)
+        }
+
+        Spacer(modifier = Modifier.height(8.dp))
+
+        OutlinedButton(
+            onClick = {
+                oldPassword = ""
+                newPassword = ""
+                confirmPassword = ""
+                passwordFeedback = null
+                showPasswordDialog = true
+            },
+            modifier = Modifier.fillMaxWidth(),
+            shape = RoundedCornerShape(50),
+            colors = ButtonDefaults.outlinedButtonColors(contentColor = ForestGreen)
+        ) {
+            Icon(Icons.Outlined.Lock, contentDescription = null, modifier = Modifier.size(18.dp))
+            Spacer(modifier = Modifier.width(8.dp))
+            Text("Change Password", fontWeight = FontWeight.SemiBold)
+        }
+
+        Spacer(modifier = Modifier.height(8.dp))
+
+        Button(
+            onClick = { showLogoutDialog = true },
+            modifier = Modifier.fillMaxWidth(),
+            shape = RoundedCornerShape(50),
+            colors = ButtonDefaults.buttonColors(containerColor = AlertRed)
+        ) {
+            Icon(Icons.Outlined.Logout, contentDescription = null, tint = Color.White, modifier = Modifier.size(18.dp))
+            Spacer(modifier = Modifier.width(8.dp))
+            Text("Log Out", color = Color.White, fontWeight = FontWeight.SemiBold)
+        }
+    }
+
+    if (showEditDialog) {
+        AlertDialog(
+            onDismissRequest = { showEditDialog = false },
+            containerColor = Color.White,
+            title = { Text("Edit Profile Name", fontWeight = FontWeight.Bold) },
+            text = {
+                OutlinedTextField(
+                    value = newNameInput,
+                    onValueChange = { newNameInput = it },
+                    label = { Text("Display Name") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        if (newNameInput.isNotBlank()) {
+                            onUpdateName(newNameInput.trim())
+                        }
+                        showEditDialog = false
+                    },
+                    colors = ButtonDefaults.buttonColors(containerColor = ForestGreen)
+                ) {
+                    Text("Save", color = Color.White)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showEditDialog = false }) {
+                    Text("Cancel", color = Color.Gray)
+                }
+            }
+        )
+    }
+
+    if (showPasswordDialog) {
+        AlertDialog(
+            onDismissRequest = { showPasswordDialog = false },
+            containerColor = Color.White,
+            title = { Text("Change Password", fontWeight = FontWeight.Bold) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedTextField(
+                        value = oldPassword,
+                        onValueChange = { oldPassword = it },
+                        label = { Text("Current Password") },
+                        visualTransformation = PasswordVisualTransformation(),
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    OutlinedTextField(
+                        value = newPassword,
+                        onValueChange = { newPassword = it },
+                        label = { Text("New Password") },
+                        visualTransformation = PasswordVisualTransformation(),
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    OutlinedTextField(
+                        value = confirmPassword,
+                        onValueChange = { confirmPassword = it },
+                        label = { Text("Confirm New Password") },
+                        visualTransformation = PasswordVisualTransformation(),
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    passwordFeedback?.let { (isSuccess, msg) ->
+                        Text(
+                            text = msg,
+                            color = if (isSuccess) ForestGreen else AlertRed,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Medium
+                        )
+                    }
+                }
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        if (newPassword != confirmPassword) {
+                            passwordFeedback = false to "Konfirmasi password baru tidak cocok."
+                        } else {
+                            onChangePassword(oldPassword, newPassword) { success, message ->
+                                passwordFeedback = success to message
+                                if (success) {
+                                    showPasswordDialog = false
+                                }
+                            }
+                        }
+                    },
+                    colors = ButtonDefaults.buttonColors(containerColor = ForestGreen)
+                ) {
+                    Text("Update Password", color = Color.White)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showPasswordDialog = false }) {
+                    Text("Cancel", color = Color.Gray)
+                }
+            }
+        )
+    }
+    if (showLogoutDialog) {
+        AlertDialog(
+            onDismissRequest = { showLogoutDialog = false },
+            containerColor = Color.White,
+            shape = RoundedCornerShape(20.dp),
+            title = {
+                Text("Confirm Log Out", fontWeight = FontWeight.Bold, color = DarkText)
+            },
+            text = {
+                Text(
+                    "Are you sure you want to log out from your WasteCo account?",
+                    fontSize = 14.sp,
+                    color = Color.DarkGray
+                )
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        showLogoutDialog = false
+                        onLogout()
+                    },
+                    colors = ButtonDefaults.buttonColors(containerColor = AlertRed),
+                    shape = RoundedCornerShape(50)
+                ) {
+                    Text("Yes, Log Out", color = Color.White, fontWeight = FontWeight.SemiBold)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showLogoutDialog = false }) {
+                    Text("Cancel", color = Color.Gray)
+                }
+            }
+        )
     }
 }

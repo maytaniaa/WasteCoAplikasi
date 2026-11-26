@@ -38,7 +38,47 @@ class WasteCoViewModel(application: Application) : AndroidViewModel(application)
     // State Auth & Navigasi
     var userName by mutableStateOf("Qwerty")
     var isLoggedIn by mutableStateOf(false)
+    var userEmail by mutableStateOf("")
 
+    fun updateUserName(newName: String) {
+        val trimmed = newName.trim()
+        if (trimmed.isBlank()) return
+        userName = trimmed
+        viewModelScope.launch {
+            if (userEmail.isNotBlank()) {
+                dao.updateUserNameByEmail(userEmail.trim(), trimmed)
+            }
+        }
+    }
+
+    fun changePassword(
+        oldPassword: String,
+        newPassword: String,
+        onResult: (Boolean, String) -> Unit
+    ) {
+        viewModelScope.launch {
+            if (oldPassword.isBlank() || newPassword.isBlank()) {
+                onResult(false, "Password lama dan baru tidak boleh kosong.")
+                return@launch
+            }
+            if (newPassword.length < 6) {
+                onResult(false, "Password baru minimal 6 karakter.")
+                return@launch
+            }
+            if (userEmail.isBlank()) {
+                onResult(false, "Email akun tidak ditemukan. Silakan login ulang.")
+                return@launch
+            }
+
+            val updatedRows = dao.updateUserPasswordByEmail(userEmail.trim(), oldPassword, newPassword)
+
+            if (updatedRows > 0) {
+                onResult(true, "Password berhasil diperbarui.")
+            } else {
+                onResult(false, "Password lama tidak sesuai.")
+            }
+        }
+    }
     // State Modal Overbuying (Fungsi 3)
     var overbuyingExistingItem by mutableStateOf<FoodItemEntity?>(null)
     var pendingShoppingName by mutableStateOf("")

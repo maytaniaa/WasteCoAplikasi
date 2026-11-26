@@ -82,8 +82,9 @@ fun WasteCoApp(vm: WasteCoViewModel = viewModel()) {
     }
 
     if (!vm.isLoggedIn) {
-        AuthScreen(onLoginSuccess = { name ->
+        AuthScreen(onLoginSuccess = { name, email ->
             vm.userName = name
+            vm.userEmail = email
             vm.isLoggedIn = true
         })
         return
@@ -192,7 +193,16 @@ fun WasteCoApp(vm: WasteCoViewModel = viewModel()) {
                 currentTab == 4 -> ProfileScreen(
                     userName = vm.userName,
                     ecoPoints = totalPoints,
-                    savedItemsCount = savedCount
+                    savedItemsCount = savedCount,
+                    onUpdateName = { vm.updateUserName(it) },
+                    onChangePassword = { oldPass, newPass, onResult ->
+                        vm.changePassword(oldPass, newPass, onResult)
+                    },
+                    onLogout = {
+                        vm.isLoggedIn = false
+                        vm.userEmail = ""
+                        currentTab = 0
+                    }
                 )
             }
         }
