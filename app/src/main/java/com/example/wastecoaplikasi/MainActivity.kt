@@ -13,6 +13,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.lifecycle.viewmodel.compose.viewModel
@@ -62,6 +63,10 @@ fun WasteCoApp(vm: WasteCoViewModel = viewModel()) {
 
     // Simpan sementara photoUri dari AddItemScreen saat Save ditekan
     var pendingPhotoUri by remember { mutableStateOf<String?>(null) }
+
+    // Simpan ID resep yang di-dismiss & resep AI yang sudah dimasak lintas pergantian tab
+    var dismissedRecipeIds by rememberSaveable { mutableStateOf<List<Int>>(emptyList()) }
+    var cookedAiRecipeIds by rememberSaveable { mutableStateOf<List<Int>>(emptyList()) }
 
     val foodList by vm.foodList.collectAsState()
     val shoppingList by vm.shoppingList.collectAsState()
@@ -165,7 +170,14 @@ fun WasteCoApp(vm: WasteCoViewModel = viewModel()) {
                     foodList = foodList,
                     recommendedTriple = recommendedTriple,
                     onNavigateToStock = { currentTab = 1 },
-                    onNavigateToRecipe = { currentTab = 2 }
+                    onNavigateToRecipe = { currentTab = 2 },
+                    // Hubungkan tombol cook di pop-up Dashboard ke ViewModel
+                    onCookRecipe = { recipe ->
+                        if (recipe.isAiGenerated && recipe.id !in cookedAiRecipeIds) {
+                            cookedAiRecipeIds = cookedAiRecipeIds + recipe.id
+                        }
+                        vm.cookRecipeAndDeductStock(recipe)
+                    }
                 )
                 currentTab == 1 -> FridgeStockScreen(
                     foodList = foodList,
@@ -181,7 +193,20 @@ fun WasteCoApp(vm: WasteCoViewModel = viewModel()) {
                     aiErrorMessage = vm.aiErrorMessage,
                     onDismissAiPopup = { vm.dismissAiPopup() },
                     onGenerateAi = { vm.generateAiRecipes(foodList) },
-                    onCookRecipe = { vm.cookRecipeAndDeductStock(it) }
+                    onCookRecipe = { vm.cookRecipeAndDeductStock(it) },
+                    // Sambungkan state lintas tab ke RecipeScreen
+                    externalDismissedRecipeIds = dismissedRecipeIds,
+                    externalCookedAiRecipeIds = cookedAiRecipeIds,
+                    onDismissRecipeId = { id ->
+                        if (id !in dismissedRecipeIds) {
+                            dismissedRecipeIds = dismissedRecipeIds + id
+                        }
+                    },
+                    onMarkAiRecipeCookedId = { id ->
+                        if (id !in cookedAiRecipeIds) {
+                            cookedAiRecipeIds = cookedAiRecipeIds + id
+                        }
+                    }
                 )
                 currentTab == 3 -> {
                     val formattedPendingAmt = if (vm.pendingShoppingAmount % 1.0 == 0.0) {

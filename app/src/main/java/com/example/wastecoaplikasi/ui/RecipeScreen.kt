@@ -42,6 +42,11 @@ private fun countAvailableIngredients(
     }
 }
 
+// Helper normalisasi judul untuk mendeteksi resep duplikat / sama
+private fun RecipeEntity.normalizedTitleKey(): String {
+    return title.trim().lowercase().replace(Regex("\\s+"), " ")
+}
+
 @Composable
 fun RecipeScreen(
     foodList: List<FoodItemEntity>,
@@ -52,7 +57,6 @@ fun RecipeScreen(
     onDismissAiPopup: () -> Unit = {},
     onGenerateAi: () -> Unit = {},
     onCookRecipe: (RecipeEntity) -> Unit = {},
-    // Parameter opsional untuk menyimpan status lintas halaman jika disambung dari MainActivity/ViewModel
     externalDismissedRecipeIds: List<Int>? = null,
     externalCookedAiRecipeIds: List<Int>? = null,
     onDismissRecipeId: ((Int) -> Unit)? = null,
@@ -60,15 +64,29 @@ fun RecipeScreen(
 ) {
     val urgentCount = foodList.count { it.getStatus() != ExpiryStatus.GOOD }
     var selectedRecipe by remember { mutableStateOf<RecipeEntity?>(null) }
-
-    // State halaman See More Recommended Recipes
     var showSeeMoreRecommended by remember { mutableStateOf(false) }
+
+    // Deteksi duplikat resep AI hanya saat jumlah resep AI bertambah dengan judul yang sudah ada
+    var duplicateNotice by remember { mutableStateOf<String?>(null) }
+    var prevAiCount by remember { mutableIntStateOf(-1) }
+
+    LaunchedEffect(recipes) {
+        val aiRecipes = recipes.filter { it.isAiGenerated }
+        val aiKeys = aiRecipes.map { it.normalizedTitleKey() }
+        val hasDuplicateTitle = aiKeys.size != aiKeys.toSet().size
+
+        if (prevAiCount != -1 && aiRecipes.size > prevAiCount && hasDuplicateTitle) {
+            duplicateNotice = "Similar AI recipe already exists, duplicate hidden."
+        } else if (aiRecipes.size < prevAiCount) {
+            duplicateNotice = null
+        }
+        prevAiCount = aiRecipes.size
+    }
 
     // State untuk dismiss rekomendasi & perpindahan resep AI setelah dimasak
     val localDismissedIds = remember { mutableStateListOf<Int>() }
     val localCookedAiIds = remember { mutableStateListOf<Int>() }
 
-    // Gunakan state eksternal jika diberikan, jika tidak pakai state lokal
     val dismissedRecipeIds = externalDismissedRecipeIds ?: localDismissedIds
     val cookedAiRecipeIds = externalCookedAiRecipeIds ?: localCookedAiIds
 
@@ -96,24 +114,32 @@ fun RecipeScreen(
         }
     }
 
-    // 1. Resep AI yang belum dimasak -> tampil di Recommended Recipe
+    // 1. Resep AI yang belum dimasak -> tampil di Recommended Recipe (unik berdasarkan judul)
     val activeAiRecipes = remember(recipes, cookedAiRecipeIds) {
-        recipes.filter { it.isAiGenerated && it.id !in cookedAiRecipeIds }
+        recipes
+            .filter { it.isAiGenerated && it.id !in cookedAiRecipeIds }
+            .distinctBy { it.normalizedTitleKey() }
     }
 
-    // 2. Resep database murni berdasarkan bahan yang ada di stok (bisa di-dismiss agar ganti kandidat)
-    val stockMatchedDbRecipes = remember(recipes, foodList, dismissedRecipeIds) {
+    val activeAiTitleKeys = remember(activeAiRecipes) {
+        activeAiRecipes.map { it.normalizedTitleKey() }.toSet()
+    }
+
+    // 2. Resep database murni berdasarkan bahan yang ada di stok (bisa di-dismiss & tidak menumpuk judul AI aktif)
+    val stockMatchedDbRecipes = remember(recipes, foodList, dismissedRecipeIds, activeAiTitleKeys) {
         recipes
             .filter { !it.isAiGenerated && it.id !in dismissedRecipeIds }
+            .distinctBy { it.normalizedTitleKey() }
+            .filter { it.normalizedTitleKey() !in activeAiTitleKeys }
             .map { recipe -> recipe to countAvailableIngredients(recipe, foodList) }
             .filter { (_, matchedCount) -> matchedCount > 0 }
             .sortedByDescending { (_, matchedCount) -> matchedCount }
             .map { (recipe, _) -> recipe }
     }
 
-    // Gabungan Recommended Recipe (AI aktif + resep database yang cocok stok)
+    // Gabungan Recommended Recipe (AI aktif unik + resep database yang cocok stok)
     val recommendedRecipes = remember(activeAiRecipes, stockMatchedDbRecipes) {
-        activeAiRecipes + stockMatchedDbRecipes
+        (activeAiRecipes + stockMatchedDbRecipes).distinctBy { it.normalizedTitleKey() }
     }
 
     // Batasi tampilan utama Recommended Recipe maksimal 2 item
@@ -121,12 +147,18 @@ fun RecipeScreen(
         recommendedRecipes.take(2)
     }
 
-    // 3. Recipe Inspiration: tidak bergantung pada stok; berisi resep database umum + resep AI yang sudah dimasak
-    val inspirationRecipes = remember(recipes, activeAiRecipes, cookedAiRecipeIds) {
-        val activeAiIds = activeAiRecipes.map { it.id }.toSet()
+    // Pastikan resep yang ada di Recommended Recipe tidak ikut muncul di Recipe Inspiration
+    // 3. Recipe Inspiration: tidak bergantung pada stok; berisi resep database umum + resep AI yang sudah dimasak (salah satu saja)
+    val inspirationRecipes = remember(recipes, recommendedRecipes, cookedAiRecipeIds) {
+        val recommendedKeys = recommendedRecipes.map { it.normalizedTitleKey() }.toSet()
+        val recommendedIds = recommendedRecipes.map { it.id }.toSet()
+
         val nonAiDbRecipes = recipes.filter { !it.isAiGenerated }
         val cookedAiRecipes = recipes.filter { it.isAiGenerated && it.id in cookedAiRecipeIds }
-        (nonAiDbRecipes + cookedAiRecipes).filter { it.id !in activeAiIds }
+
+        (nonAiDbRecipes + cookedAiRecipes)
+            .filter { it.id !in recommendedIds && it.normalizedTitleKey() !in recommendedKeys }
+            .distinctBy { it.normalizedTitleKey() }
     }
 
     // Tampilkan halaman khusus See More Recommended Recipes saat diklik
@@ -191,7 +223,10 @@ fun RecipeScreen(
                         }
                         Spacer(modifier = Modifier.height(12.dp))
                         Button(
-                            onClick = onGenerateAi,
+                            onClick = {
+                                duplicateNotice = null
+                                onGenerateAi()
+                            },
                             enabled = !isGeneratingAi,
                             modifier = Modifier.fillMaxWidth(),
                             colors = ButtonDefaults.buttonColors(containerColor = ForestGreen),
@@ -205,7 +240,7 @@ fun RecipeScreen(
                                 )
                                 Spacer(modifier = Modifier.width(8.dp))
                                 Text(
-                                    "Gemini AI sedang meracik resep...",
+                                    "Generating recipe by Gemini AI...",
                                     color = Color.White,
                                     fontWeight = FontWeight.SemiBold
                                 )
@@ -231,6 +266,15 @@ fun RecipeScreen(
                                 color = AlertRed,
                                 fontSize = 12.sp,
                                 fontWeight = FontWeight.SemiBold
+                            )
+                        }
+                        duplicateNotice?.let { notice ->
+                            Spacer(modifier = Modifier.height(8.dp))
+                            Text(
+                                text = notice,
+                                color = DarkText,
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.Medium
                             )
                         }
                     }
@@ -310,8 +354,11 @@ fun RecipeScreen(
                 }
             }
 
-            // Tampilkan maksimal 2 kartu di bagian utama Recommended Recipe] ===
-            items(displayedRecommendedRecipes, key = { "rec_${it.id}" }) { recipe ->
+            // Tampilkan maksimal 2 kartu di bagian utama Recommended Recipe
+            items(
+                displayedRecommendedRecipes,
+                key = { "rec_${it.normalizedTitleKey()}_${it.id}" }
+            ) { recipe ->
                 val ingredients = recipe.getIngredientsList()
                 val availableCount = countAvailableIngredients(recipe, foodList)
 
@@ -337,7 +384,10 @@ fun RecipeScreen(
                 Text("Explore more recipe ideas", fontSize = 12.sp, color = Color.Gray)
             }
 
-            items(inspirationRecipes, key = { "insp_${it.id}" }) { recipe ->
+            items(
+                inspirationRecipes,
+                key = { "insp_${it.normalizedTitleKey()}_${it.id}" }
+            ) { recipe ->
                 val ingredients = recipe.getIngredientsList()
                 val availableCount = countAvailableIngredients(recipe, foodList)
 
@@ -425,7 +475,10 @@ private fun SeeMoreRecommendedRecipesScreen(
             Spacer(modifier = Modifier.height(6.dp))
         }
 
-        items(recommendedRecipes, key = { "more_rec_${it.id}" }) { recipe ->
+        items(
+            recommendedRecipes,
+            key = { "more_rec_${it.normalizedTitleKey()}_${it.id}" }
+        ) { recipe ->
             val ingredients = recipe.getIngredientsList()
             val availableCount = countAvailableIngredients(recipe, foodList)
 
