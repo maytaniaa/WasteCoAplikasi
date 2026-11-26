@@ -80,39 +80,7 @@ abstract class WasteCoDatabase : RoomDatabase() {
             }
         }
 
-        // Dipanggil oleh WasteCoViewModel agar katalog resep otomatis terisi & ter-update ke database
-        suspend fun ensureRecipesPopulated(dao: WasteCoDao) {
-            val defaults = defaultTenRecipes()
-            if (dao.getRecipeCount() == 0) {
-                dao.insertRecipes(defaults)
-                return
-            }
-
-            val existingTitles: Set<String> = INSTANCE?.let { db ->
-                runCatching {
-                    val titles = mutableSetOf<String>()
-                    db.openHelper.readableDatabase.query("SELECT title FROM recipes").use { cursor ->
-                        val titleIdx = cursor.getColumnIndex("title")
-                        if (titleIdx >= 0) {
-                            while (cursor.moveToNext()) {
-                                val rawTitle = cursor.getString(titleIdx)
-                                if (!rawTitle.isNullOrBlank()) {
-                                    titles.add(rawTitle.trim().lowercase())
-                                }
-                            }
-                        }
-                    }
-                    titles.toSet()
-                }.getOrElse { emptySet<String>() }
-            } ?: emptySet<String>()
-
-            val missingDefaults = defaults.filter { it.title.trim().lowercase() !in existingTitles }
-            if (missingDefaults.isNotEmpty()) {
-                dao.insertRecipes(missingDefaults)
-            }
-        }
-
-        fun defaultTenRecipes(): List<RecipeEntity> = listOf(
+        fun defaultRecipes(): List<RecipeEntity> = listOf(
             RecipeEntity(
                 title = "Creamy Tomato Chicken",
                 category = "Main Course",
@@ -282,8 +250,7 @@ abstract class WasteCoDatabase : RoomDatabase() {
                     dao.insertShoppingItem(ShoppingItemEntity(name = "Cooking Oil", amount = 1.0, unit = "ltr"))
                     dao.insertShoppingItem(ShoppingItemEntity(name = "Onion", amount = 500.0, unit = "gr"))
 
-                    // Isi katalog resep awal
-                    ensureRecipesPopulated(dao)
+
                 }
             }
         }

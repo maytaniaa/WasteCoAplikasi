@@ -173,8 +173,14 @@ interface WasteCoDao {
 
 
     // --- KATALOG RESEP MAKANAN ---
-    @Query("SELECT COUNT(*) FROM recipes")
-    suspend fun getRecipeCount(): Int
+    @Query("SELECT title FROM recipes WHERE isAiGenerated = 0")
+    suspend fun getBuiltInRecipeTitles(): List<String>
+
+    @Transaction
+    suspend fun ensureRecipeCatalog(defaults: List<RecipeEntity>) {
+        val missing = missingCatalogRecipes(defaults, getBuiltInRecipeTitles())
+        if (missing.isNotEmpty()) insertRecipes(missing)
+    }
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertRecipes(recipes: List<RecipeEntity>)

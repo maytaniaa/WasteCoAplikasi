@@ -27,6 +27,8 @@ import androidx.compose.ui.unit.sp
 import com.example.wastecoaplikasi.data.ExpiryStatus
 import com.example.wastecoaplikasi.data.FoodItemEntity
 import com.example.wastecoaplikasi.data.RecipeEntity
+import com.example.wastecoaplikasi.data.normalizedTitleKey
+import com.example.wastecoaplikasi.data.recipeInspiration
 
 // Helper hitung jumlah bahan resep yang tersedia di stok
 private fun countAvailableIngredients(
@@ -40,11 +42,6 @@ private fun countAvailableIngredients(
                     fridge.name.contains(cleanIngredient, ignoreCase = true)
         }
     }
-}
-
-// Helper normalisasi judul untuk mendeteksi resep duplikat / sama
-private fun RecipeEntity.normalizedTitleKey(): String {
-    return title.trim().lowercase().replace(Regex("\\s+"), " ")
 }
 
 @Composable
@@ -148,18 +145,8 @@ fun RecipeScreen(
         recommendedRecipes.take(2)
     }
 
-    // Pastikan resep yang ada di Recommended Recipe tidak ikut muncul di Recipe Inspiration
-    // 3. Recipe Inspiration: tidak bergantung pada stok; berisi resep database umum + resep AI yang sudah dimasak (salah satu saja)
-    val inspirationRecipes = remember(recipes, recommendedRecipes, cookedAiRecipeIds) {
-        val recommendedKeys = recommendedRecipes.map { it.normalizedTitleKey() }.toSet()
-        val recommendedIds = recommendedRecipes.map { it.id }.toSet()
-
-        val nonAiDbRecipes = recipes.filter { !it.isAiGenerated }
-        val cookedAiRecipes = recipes.filter { it.isAiGenerated && it.id in cookedAiRecipeIds }
-
-        (nonAiDbRecipes + cookedAiRecipes)
-            .filter { it.id !in recommendedIds && it.normalizedTitleKey() !in recommendedKeys }
-            .distinctBy { it.normalizedTitleKey() }
+    val inspirationRecipes = remember(recipes, displayedRecommendedRecipes, cookedAiRecipeIds) {
+        recipeInspiration(recipes, displayedRecommendedRecipes, cookedAiRecipeIds)
     }
 
     // Tampilkan halaman khusus See More Recommended Recipes saat diklik

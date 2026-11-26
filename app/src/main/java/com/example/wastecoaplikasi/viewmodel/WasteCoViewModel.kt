@@ -15,19 +15,11 @@ import com.example.wastecoaplikasi.data.convertStockAmount
 import com.example.wastecoaplikasi.data.RecipeEntity
 import com.example.wastecoaplikasi.data.ShoppingItemEntity
 import com.example.wastecoaplikasi.data.WasteCoDatabase
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.*
 import kotlinx.coroutines.launch
 
 class WasteCoViewModel(application: Application) : AndroidViewModel(application) {
     private val dao = WasteCoDatabase.getDatabase(application).wasteCoDao()
-
-    // Pastikan 10 katalog resep bawaan ter-seed ke database saat ViewModel dibuat
-    init {
-        viewModelScope.launch(Dispatchers.IO) {
-            WasteCoDatabase.ensureRecipesPopulated(dao)
-        }
-    }
 
     val foodList: StateFlow<List<FoodItemEntity>> = dao.observeAllFood()
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
@@ -41,8 +33,8 @@ class WasteCoViewModel(application: Application) : AndroidViewModel(application)
     val savedCount: StateFlow<Int> = dao.observeSavedCount()
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), 8)
 
-    // Flow 10 Katalog Resep dari Room Database
     val allRecipes: StateFlow<List<RecipeEntity>> = dao.getAllRecipes()
+        .onStart { dao.ensureRecipeCatalog(WasteCoDatabase.defaultRecipes()) }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
     // State Auth & Navigasi

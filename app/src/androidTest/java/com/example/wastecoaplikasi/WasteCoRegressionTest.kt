@@ -80,6 +80,21 @@ class WasteCoRegressionTest {
         assertTrue(dao.getShoppingItem(2)?.isPurchased == true)
     }
 
+    @Test
+    fun builtInCatalogIsPopulatedAlongsideAiRecipesWithoutDuplicates() = runBlocking {
+        val defaults = WasteCoDatabase.defaultRecipes()
+        val aiId = dao.insertSingleRecipe(defaults.first().copy(isAiGenerated = true))
+
+        dao.ensureRecipeCatalog(defaults)
+        val initial = dao.getAllRecipes().first()
+        dao.ensureRecipeCatalog(defaults)
+        val repeated = dao.getAllRecipes().first()
+
+        assertEquals(defaults.size, initial.count { !it.isAiGenerated })
+        assertEquals(aiId.toInt(), initial.single { it.isAiGenerated }.id)
+        assertEquals(initial, repeated)
+    }
+
     private suspend fun seed(name: String, amount: Double, unit: String) {
         dao.insertFood(FoodItemEntity(
             name = name,
