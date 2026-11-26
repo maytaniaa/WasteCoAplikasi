@@ -171,12 +171,12 @@ fun WasteCoApp(vm: WasteCoViewModel = viewModel()) {
                     recommendedTriple = recommendedTriple,
                     onNavigateToStock = { currentTab = 1 },
                     onNavigateToRecipe = { currentTab = 2 },
-                    // Hubungkan tombol cook di pop-up Dashboard ke ViewModel
+                    // Otomatis masukkan bahan yang belum ada ke list belanjaan saat Cook dari Dashboard
                     onCookRecipe = { recipe ->
                         if (recipe.isAiGenerated && recipe.id !in cookedAiRecipeIds) {
                             cookedAiRecipeIds = cookedAiRecipeIds + recipe.id
                         }
-                        vm.cookRecipeAndDeductStock(recipe)
+                        vm.cookRecipeAndAddMissingToShopping(recipe, foodList)
                     }
                 )
                 currentTab == 1 -> FridgeStockScreen(
@@ -193,8 +193,10 @@ fun WasteCoApp(vm: WasteCoViewModel = viewModel()) {
                     aiErrorMessage = vm.aiErrorMessage,
                     onDismissAiPopup = { vm.dismissAiPopup() },
                     onGenerateAi = { vm.generateAiRecipes(foodList) },
-                    onCookRecipe = { vm.cookRecipeAndDeductStock(it) },
-                    // Sambungkan state lintas tab ke RecipeScreen
+                    // Otomatis masukkan bahan yang belum ada ke list belanjaan saat Cook dari RecipeScreen
+                    onCookRecipe = { recipe ->
+                        vm.cookRecipeAndAddMissingToShopping(recipe, foodList)
+                    },
                     externalDismissedRecipeIds = dismissedRecipeIds,
                     externalCookedAiRecipeIds = cookedAiRecipeIds,
                     onDismissRecipeId = { id ->

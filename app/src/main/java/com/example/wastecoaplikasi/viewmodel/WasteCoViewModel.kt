@@ -10,6 +10,7 @@ import androidx.lifecycle.viewModelScope
 import com.example.wastecoaplikasi.data.ExpiryStatus
 import com.example.wastecoaplikasi.data.FoodItemEntity
 import com.example.wastecoaplikasi.data.GeminiRecipeService
+import com.example.wastecoaplikasi.data.IngredientQuantity
 import com.example.wastecoaplikasi.data.RecipeEntity
 import com.example.wastecoaplikasi.data.ShoppingItemEntity
 import com.example.wastecoaplikasi.data.WasteCoDatabase
@@ -208,6 +209,72 @@ class WasteCoViewModel(application: Application) : AndroidViewModel(application)
             val ingredients = recipe.getIngredientsList()
             val used = dao.cookRecipeAndConsumeIngredients(ingredients)
             if (used < ingredients.size) {
+                Toast.makeText(
+                    getApplication(),
+                    "Stok dipotong untuk ${used}/${ingredients.size} bahan. Periksa stok, takaran, dan satuan bahan lainnya.",
+                    Toast.LENGTH_LONG
+                ).show()
+            }
+        }
+    }
+
+    // Deteksi bahan yang tidak punya / belum ada di stok saat Cook & masukkan ke Shopping List
+    fun cookRecipeAndAddMissingToShopping(
+        recipe: RecipeEntity,
+        currentStock: List<FoodItemEntity> = foodList.value
+    ) {
+        viewModelScope.launch {
+            val ingredients = recipe.getIngredientsList()
+            val missingNames = mutableListOf<String>()
+            val now = System.currentTimeMillis()
+
+            for (rawIngredient in ingredients) {
+                val parsed = IngredientQuantity.parse(rawIngredient)
+                val cleanName = (parsed?.name ?: rawIngredient.substringBefore("(")).trim()
+                if (cleanName.isBlank()) continue
+
+                val hasActiveStock = currentStock.any { stock ->
+                    stock.amount > 0.0 &&
+                            stock.expirationDateMillis >= now && (
+                            rawIngredient.contains(stock.name, ignoreCase = true) ||
+                                    stock.name.contains(cleanName, ignoreCase = true)
+                            )
+                }
+
+                if (!hasActiveStock) {
+                    val qtyAmount = parsed?.amount?.takeIf { it > 0.0 } ?: 1.0
+                    val qtyUnit = parsed?.unit?.takeIf { it.isNotBlank() } ?: "pcs"
+                    missingNames.add(cleanName)
+
+                    val existing = dao.findExistingStock(cleanName)
+                    if (existing != null) {
+                        pendingShoppingName = cleanName
+                        pendingShoppingAmount = qtyAmount
+                        pendingShoppingUnit = qtyUnit
+                        overbuyingExistingItem = existing
+                    } else {
+                        dao.insertShoppingItem(
+                            ShoppingItemEntity(
+                                name = cleanName,
+                                amount = qtyAmount,
+                                unit = qtyUnit
+                            )
+                        )
+                    }
+                }
+            }
+
+            if (missingNames.isNotEmpty()) {
+                val uniqueMissing = missingNames.distinct()
+                Toast.makeText(
+                    getApplication(),
+                    "Bahan yang belum ada (${uniqueMissing.joinToString(", ")}) dimasukkan ke list belanjaan.",
+                    Toast.LENGTH_LONG
+                ).show()
+            }
+
+            val used = dao.cookRecipeAndConsumeIngredients(ingredients)
+            if (used < ingredients.size && missingNames.isEmpty()) {
                 Toast.makeText(
                     getApplication(),
                     "Stok dipotong untuk ${used}/${ingredients.size} bahan. Periksa stok, takaran, dan satuan bahan lainnya.",

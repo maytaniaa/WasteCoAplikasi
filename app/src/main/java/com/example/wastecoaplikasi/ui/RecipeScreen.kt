@@ -631,6 +631,17 @@ private fun RecipeDetailPopupDialog(
     val ingredients = recipe.getIngredientsList()
     val steps = recipe.getStepsList()
 
+    // Hitung bahan yang belum ada di stok untuk ditampilkan di pop-up
+    val missingIngredients = remember(ingredients, foodList) {
+        ingredients.filter { ing ->
+            val cleanName = ing.substringBefore("(").trim()
+            foodList.none { fridge ->
+                ing.contains(fridge.name, ignoreCase = true) ||
+                        fridge.name.contains(cleanName, ignoreCase = true)
+            }
+        }
+    }
+
     AlertDialog(
         onDismissRequest = onDismiss,
         containerColor = Color.White,
@@ -679,6 +690,31 @@ private fun RecipeDetailPopupDialog(
                     .heightIn(max = 360.dp)
                     .verticalScroll(rememberScrollState())
             ) {
+                // Tampilkan bahan yang tidak punya & akan masuk ke Shopping List saat Cook
+                if (missingIngredients.isNotEmpty()) {
+                    Card(
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(12.dp),
+                        colors = CardDefaults.cardColors(containerColor = CreamBg)
+                    ) {
+                        Column(modifier = Modifier.padding(10.dp)) {
+                            Text(
+                                text = "Missing Ingredients (Added to Shopping List on Cook):",
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = AlertRed
+                            )
+                            Spacer(modifier = Modifier.height(4.dp))
+                            Text(
+                                text = missingIngredients.joinToString(", "),
+                                fontSize = 11.sp,
+                                color = DarkText
+                            )
+                        }
+                    }
+                    Spacer(modifier = Modifier.height(10.dp))
+                }
+
                 Text(
                     "Ingredients:",
                     fontWeight = FontWeight.Bold,
