@@ -11,6 +11,7 @@ import com.example.wastecoaplikasi.data.ExpiryStatus
 import com.example.wastecoaplikasi.data.FoodItemEntity
 import com.example.wastecoaplikasi.data.GeminiRecipeService
 import com.example.wastecoaplikasi.data.IngredientQuantity
+import com.example.wastecoaplikasi.data.convertStockAmount
 import com.example.wastecoaplikasi.data.RecipeEntity
 import com.example.wastecoaplikasi.data.ShoppingItemEntity
 import com.example.wastecoaplikasi.data.WasteCoDatabase
@@ -94,6 +95,7 @@ class WasteCoViewModel(application: Application) : AndroidViewModel(application)
     var pendingShoppingName by mutableStateOf("")
     var pendingShoppingAmount by mutableStateOf(1.0)
     var pendingShoppingUnit by mutableStateOf("pcs")
+    private var pendingShoppingPrice: Long? = null
 
     // State Resep AI (Tetap dipertahankan jika masih direferensikan)
     // State Gemini AI Recipe Generator
@@ -201,19 +203,33 @@ class WasteCoViewModel(application: Application) : AndroidViewModel(application)
     fun mergeFoodItemAmount(
         existingItem: FoodItemEntity,
         addedAmount: Double,
+        addedUnit: String,
         newExpiryMillis: Long,
         newPhotoUri: String? = null
     ) {
         viewModelScope.launch {
-            val currentInDb = dao.getFood(existingItem.id) ?: existingItem
+            val currentInDb = dao.getFood(existingItem.id) ?: return@launch
+            val compatibleAmount = convertStockAmount(addedAmount, addedUnit, currentInDb.unit) ?: return@launch
             val updatedItem = currentInDb.copy(
-                amount = currentInDb.amount + addedAmount,
+                amount = currentInDb.amount + compatibleAmount,
                 // Utamakan tanggal kedaluwarsa yang lebih cepat agar status urgensi tetap aman
                 expirationDateMillis = minOf(currentInDb.expirationDateMillis, newExpiryMillis),
                 photoUri = newPhotoUri ?: currentInDb.photoUri
             )
             dao.updateFood(updatedItem)
         }
+    }
+
+    fun editFoodItem(item: FoodItemEntity, name: String, amount: Double, unit: String, category: String, expiry: Long, photoUri: String?) {
+        viewModelScope.launch {
+            if (dao.editFood(item.id, item.amount, name, amount, unit, category, expiry, photoUri) == 0) {
+                Toast.makeText(getApplication(), "Stok berubah. Buka ulang item untuk mengedit.", Toast.LENGTH_LONG).show()
+            }
+        }
+    }
+
+    fun updateShoppingPrice(id: Int, price: Long?) {
+        viewModelScope.launch { dao.updateShoppingPrice(id, price) }
     }
 
     fun resolveFood(item: FoodItemEntity, isSaved: Boolean) {
@@ -270,6 +286,7 @@ class WasteCoViewModel(application: Application) : AndroidViewModel(application)
                         pendingShoppingName = cleanName
                         pendingShoppingAmount = qtyAmount
                         pendingShoppingUnit = qtyUnit
+                        pendingShoppingPrice = null
                         overbuyingExistingItem = existing
                     } else {
                         dao.insertShoppingItem(
@@ -304,16 +321,17 @@ class WasteCoViewModel(application: Application) : AndroidViewModel(application)
     }
 
     // --- FUNGSI 3: TARGET BELANJA & DETEKSI OVERBUYING ---
-    fun attemptAddShoppingItem(name: String, amount: Double, unit: String) {
+    fun attemptAddShoppingItem(name: String, amount: Double, unit: String, price: Long?) {
         viewModelScope.launch {
             val existing = dao.findExistingStock(name.trim())
             if (existing != null) {
                 pendingShoppingName = name.trim()
                 pendingShoppingAmount = amount
                 pendingShoppingUnit = unit
+                pendingShoppingPrice = price
                 overbuyingExistingItem = existing
             } else {
-                dao.insertShoppingItem(ShoppingItemEntity(name = name.trim(), amount = amount, unit = unit))
+                dao.insertShoppingItem(ShoppingItemEntity(name = name.trim(), amount = amount, unit = unit, unitPrice = price))
             }
         }
     }
@@ -324,7 +342,8 @@ class WasteCoViewModel(application: Application) : AndroidViewModel(application)
                 ShoppingItemEntity(
                     name = pendingShoppingName,
                     amount = pendingShoppingAmount,
-                    unit = pendingShoppingUnit
+                    unit = pendingShoppingUnit,
+                    unitPrice = pendingShoppingPrice
                 )
             )
             overbuyingExistingItem = null

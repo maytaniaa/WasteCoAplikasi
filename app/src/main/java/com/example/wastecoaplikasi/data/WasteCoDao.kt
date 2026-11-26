@@ -35,6 +35,17 @@ interface WasteCoDao {
     @Query("SELECT * FROM shopping_items WHERE id = :id")
     suspend fun getShoppingItem(id: Int): ShoppingItemEntity?
 
+    @Query("""
+        UPDATE food_items SET name = :name, amount = :amount, unit = :unit,
+            category = :category, expirationDateMillis = :expiry, photoUri = :photoUri
+        WHERE id = :id AND amount = :originalAmount
+    """)
+    suspend fun editFood(id: Int, originalAmount: Double, name: String, amount: Double,
+        unit: String, category: String, expiry: Long, photoUri: String?): Int
+
+    @Query("UPDATE shopping_items SET unitPrice = :price WHERE id = :id")
+    suspend fun updateShoppingPrice(id: Int, price: Long?)
+
     @Update
     suspend fun updateFood(item: FoodItemEntity)
 

@@ -1,5 +1,7 @@
 package com.example.wastecoaplikasi.ui
 
+import android.app.DatePickerDialog
+import android.widget.Toast
 import android.graphics.BitmapFactory
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -16,6 +18,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.core.content.FileProvider
 import java.io.File
 import androidx.compose.foundation.background
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -37,7 +40,10 @@ import androidx.compose.ui.unit.sp
 import com.example.wastecoaplikasi.data.ExpiryStatus
 import com.example.wastecoaplikasi.data.FoodItemEntity
 import com.example.wastecoaplikasi.data.formatStockAmount
-import java.util.concurrent.TimeUnit
+import com.example.wastecoaplikasi.data.convertStockAmount
+import java.text.DateFormat
+import java.util.Calendar
+import java.util.Date
 
 // Helper normalisasi nama bahan untuk mendeteksi nama mirip seperti garlic vs garlics
 private fun normalizeIngredientName(rawName: String): String {
@@ -86,6 +92,7 @@ private fun rememberStockItemBitmap(photoUri: String?): ImageBitmap? {
 fun FridgeStockScreen(
     foodList: List<FoodItemEntity>,
     onNavigateToAdd: () -> Unit,
+    onEditItem: (FoodItemEntity) -> Unit,
     onMarkSaved: (FoodItemEntity) -> Unit,
     onMarkWasted: (FoodItemEntity) -> Unit
 ) {
@@ -212,6 +219,9 @@ fun FridgeStockScreen(
 
                             // CRUD Cerdas: Tandai Terpakai (+15 Poin) atau Terbuang
                             Column {
+                                IconButton(onClick = { onEditItem(item) }, modifier = Modifier.size(30.dp)) {
+                                    Icon(Icons.Outlined.Edit, contentDescription = "Edit stok", tint = ForestGreen)
+                                }
                                 IconButton(onClick = { onMarkSaved(item) }, modifier = Modifier.size(30.dp)) {
                                     Icon(Icons.Outlined.CheckCircle, contentDescription = "Used", tint = ForestGreen)
                                 }
@@ -230,27 +240,29 @@ fun FridgeStockScreen(
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun AddItemScreen(
+    item: FoodItemEntity?,
     onBack: () -> Unit,
-    onSaveItem: (String, Double, String, String, Long) -> Unit,
-    onSavePhotoUri: (String?) -> Unit = {},
-    // Parameter untuk deteksi nama mirip & opsi Merge vs New Batch
+    onSaveItem: (String, Double, String, String, Long, String?) -> Unit,
     existingFoodList: List<FoodItemEntity> = emptyList(),
-    onMergeExistingItem: ((FoodItemEntity, Double, Long) -> Unit)? = null
+    onMergeExistingItem: (FoodItemEntity, Double, String, Long, String?) -> Unit
 ) {
-    var name by remember { mutableStateOf("") }
-    var amount by remember { mutableStateOf("1") }
-    var unit by remember { mutableStateOf("pcs") }
-    var daysUntilExpiry by remember { mutableStateOf("3") }
-    var category by remember { mutableStateOf("Vegetables") }
-
-    // State untuk menyimpan item mirip yang ditemukan & input pending saat Save
+    var name by rememberSaveable(item?.id) { mutableStateOf(item?.name.orEmpty()) }
+    var amount by rememberSaveable(item?.id) { mutableStateOf(item?.let { formatStockAmount(it.amount) } ?: "1") }
+    var unit by rememberSaveable(item?.id) { mutableStateOf(item?.unit ?: "pcs") }
+    var expiryMillis by rememberSaveable(item?.id) {
+        mutableLongStateOf(item?.expirationDateMillis ?: Calendar.getInstance().apply {
+            add(Calendar.DAY_OF_MONTH, 3)
+        }.timeInMillis)
+    }
+    var category by rememberSaveable(item?.id) { mutableStateOf(item?.category ?: "Vegetables") }
     var similarExistingItem by remember { mutableStateOf<FoodItemEntity?>(null) }
-    var pendingSaveData by remember { mutableStateOf<Triple<String, Double, String>?>(null) }
-    var pendingExpiryMillis by remember { mutableStateOf<Long?>(null) }
-    var pendingCategory by remember { mutableStateOf("Vegetables") }
     var pendingSavedPhotoUri by remember { mutableStateOf<String?>(null) }
 
     val context = LocalContext.current
+    val quantity = amount.trim().replace(',', '.').toDoubleOrNull()
+    val valid = name.isNotBlank() && unit.isNotBlank() && category.isNotBlank() &&
+        quantity != null && quantity.isFinite() && quantity > 0
+
     var selectedImageUri by remember { mutableStateOf<Uri?>(null) }
 
     // State dialog pilihan sumber foto & URI kamera sementara
@@ -273,7 +285,8 @@ fun AddItemScreen(
         return runCatching {
             val savedDir = File(context.filesDir, "food_photos").apply { mkdirs() }
             val destFile = File(savedDir, "item_${System.currentTimeMillis()}.jpg")
-            context.contentResolver.openInputStream(sourceUri)?.use { input ->
+            val source = context.contentResolver.openInputStream(sourceUri) ?: return null
+            source.use { input ->
                 destFile.outputStream().use { output ->
                     input.copyTo(output)
                 }
@@ -302,8 +315,9 @@ fun AddItemScreen(
         pendingCameraFile = null
     }
 
-    val previewBitmap: ImageBitmap? = remember(selectedImageUri) {
-        selectedImageUri?.let { uri ->
+    val previewUri = selectedImageUri ?: item?.photoUri?.let(Uri::parse)
+    val previewBitmap: ImageBitmap? = remember(previewUri) {
+        previewUri?.let { uri ->
             runCatching {
                 context.contentResolver.openInputStream(uri)?.use { stream ->
                     BitmapFactory.decodeStream(stream)?.asImageBitmap()
@@ -353,9 +367,8 @@ fun AddItemScreen(
 
     // Dialog Opsi 3 — Merge Quantities vs Create New Batch saat nama mirip sudah ada
     val matchedItem = similarExistingItem
-    val saveData = pendingSaveData
-    val expMillis = pendingExpiryMillis
-    if (matchedItem != null && saveData != null && expMillis != null) {
+    if (matchedItem != null) {
+        val expMillis = expiryMillis
         val existingDays = matchedItem.getRemainingDays()
         val existingExpiryText = when {
             existingDays < 0 -> "Expired ${-existingDays}d ago"
@@ -386,7 +399,7 @@ fun AddItemScreen(
                         color = DarkText
                     )
                     Text(
-                        text = "Choose how to add ${formatStockAmount(saveData.second)} ${saveData.third} of \"${saveData.first}\":",
+                        text = "Choose how to add ${formatStockAmount(checkNotNull(quantity))} ${unit.trim()} of \"${name.trim()}\":",
                         fontSize = 12.sp,
                         color = Color.Gray
                     )
@@ -395,13 +408,7 @@ fun AddItemScreen(
             confirmButton = {
                 Button(
                     onClick = {
-                        if (onMergeExistingItem != null) {
-                            onSavePhotoUri(pendingSavedPhotoUri)
-                            onMergeExistingItem(matchedItem, saveData.second, expMillis)
-                        } else {
-                            onSavePhotoUri(pendingSavedPhotoUri)
-                            onSaveItem(saveData.first, saveData.second, saveData.third, pendingCategory, expMillis)
-                        }
+                        onMergeExistingItem(matchedItem, checkNotNull(quantity), unit.trim(), expiryMillis, pendingSavedPhotoUri)
                         similarExistingItem = null
                         onBack()
                     },
@@ -414,8 +421,7 @@ fun AddItemScreen(
             dismissButton = {
                 TextButton(
                     onClick = {
-                        onSavePhotoUri(pendingSavedPhotoUri)
-                        onSaveItem(saveData.first, saveData.second, saveData.third, pendingCategory, expMillis)
+                        onSaveItem(name.trim(), checkNotNull(quantity), unit.trim(), category.trim(), expiryMillis, pendingSavedPhotoUri)
                         similarExistingItem = null
                         onBack()
                     }
@@ -437,7 +443,7 @@ fun AddItemScreen(
             IconButton(onClick = onBack) {
                 Icon(Icons.AutoMirrored.Outlined.ArrowBack, contentDescription = "Back")
             }
-            Text("Add Item", fontSize = 20.sp, fontWeight = FontWeight.Bold)
+            Text(if (item == null) "Add Item" else "Edit stok", fontSize = 20.sp, fontWeight = FontWeight.Bold) //[cite: 4]
         }
 
         Spacer(modifier = Modifier.height(12.dp))
@@ -536,14 +542,17 @@ fun AddItemScreen(
 
                 Spacer(modifier = Modifier.height(14.dp))
 
-                Text("Shelf Life (Days until Expiration)", fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
-                OutlinedTextField(
-                    value = daysUntilExpiry,
-                    onValueChange = { daysUntilExpiry = it },
-                    placeholder = { Text("Ex: 2 (Red), 4 (Orange), 10 (Green)") },
-                    modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(12.dp)
-                )
+                Text("Tanggal kedaluwarsa", fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
+                OutlinedButton(onClick = {
+                    val date = Calendar.getInstance().apply { timeInMillis = expiryMillis }
+                    DatePickerDialog(context, { _, year, month, day ->
+                        date.set(year, month, day, 23, 59, 59)
+                        date.set(Calendar.MILLISECOND, 999)
+                        expiryMillis = date.timeInMillis
+                    }, date.get(Calendar.YEAR), date.get(Calendar.MONTH), date.get(Calendar.DAY_OF_MONTH)).show()
+                }) {
+                    Text(DateFormat.getDateInstance().format(Date(expiryMillis)))
+                }
 
                 Spacer(modifier = Modifier.height(14.dp))
 
@@ -611,29 +620,27 @@ fun AddItemScreen(
                 Spacer(modifier = Modifier.height(24.dp))
 
                 Button(
+                    enabled = valid,
                     onClick = {
-                        if (name.isNotBlank()) {
-                            val cleanName = name.trim()
-                            val parsedAmt = amount.toDoubleOrNull() ?: 1.0
-                            val cleanUnit = unit.ifBlank { "pcs" }
-                            val days = daysUntilExpiry.toLongOrNull() ?: 3L
-                            val expiryMillis = System.currentTimeMillis() + TimeUnit.DAYS.toMillis(days) + TimeUnit.HOURS.toMillis(6)
-                            val savedPhotoUri = selectedImageUri?.let { persistImageToInternalStorage(it) }
-
-                            // Cek stok mirip sebelum simpan; jika ada, tampilkan pilihan Merge vs New Batch
-                            val matched = findSimilarExistingFood(cleanName, existingFoodList)
-                            if (matched != null && onMergeExistingItem != null) {
-                                similarExistingItem = matched
-                                pendingSaveData = Triple(cleanName, parsedAmt, cleanUnit)
-                                pendingExpiryMillis = expiryMillis
-                                pendingCategory = category
-                                pendingSavedPhotoUri = savedPhotoUri
-                            } else {
-                                onSavePhotoUri(savedPhotoUri)
-                                onSaveItem(cleanName, parsedAmt, cleanUnit, category, expiryMillis)
-                                onBack()
-                            }
+                        val newPhoto = selectedImageUri
+                        val photoUri = if (newPhoto == null) item?.photoUri
+                            else persistImageToInternalStorage(newPhoto)
+                        if (newPhoto != null && photoUri == null) {
+                            Toast.makeText(context, "Foto tidak bisa disimpan.", Toast.LENGTH_SHORT).show()
+                            return@Button
                         }
+                        val match = if (item == null) {
+                            findSimilarExistingFood(name.trim(), existingFoodList.filter {
+                                convertStockAmount(checkNotNull(quantity), unit, it.unit) != null
+                            })
+                        } else null
+                        if (match != null) {
+                            pendingSavedPhotoUri = photoUri
+                            similarExistingItem = match
+                            return@Button
+                        }
+                        onSaveItem(name.trim(), checkNotNull(quantity), unit.trim(), category.trim(), expiryMillis, photoUri)
+                        onBack()
                     },
                     modifier = Modifier
                         .fillMaxWidth()

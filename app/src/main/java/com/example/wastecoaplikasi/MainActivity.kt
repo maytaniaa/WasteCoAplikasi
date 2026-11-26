@@ -1,6 +1,7 @@
 package com.example.wastecoaplikasi
 
 import android.Manifest
+import android.content.Intent
 import android.os.Build
 import android.os.Bundle
 import androidx.activity.ComponentActivity
@@ -20,6 +21,7 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.work.ExistingPeriodicWorkPolicy
 import androidx.work.PeriodicWorkRequestBuilder
 import androidx.work.WorkManager
+import com.example.wastecoaplikasi.data.FoodItemEntity
 import com.example.wastecoaplikasi.ui.AddItemScreen
 import com.example.wastecoaplikasi.ui.AuthScreen
 import com.example.wastecoaplikasi.ui.CreamBg
@@ -38,6 +40,14 @@ import com.example.wastecoaplikasi.worker.ExpirationCheckWorker
 import java.util.concurrent.TimeUnit
 
 class MainActivity : ComponentActivity() {
+    private var recipeReminderIds by mutableStateOf<IntArray?>(null)
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        recipeReminderIds = intent.getIntArrayExtra(ExpirationCheckWorker.EXTRA_INGREDIENT_IDS)
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
 
@@ -48,21 +58,30 @@ class MainActivity : ComponentActivity() {
             workRequest
         )
 
+        recipeReminderIds = intent.getIntArrayExtra(ExpirationCheckWorker.EXTRA_INGREDIENT_IDS)
         setContent {
-            WasteCoApp()
+            WasteCoApp(reminderIds = recipeReminderIds, onReminderOpened = {
+                intent.removeExtra(ExpirationCheckWorker.EXTRA_INGREDIENT_IDS)
+                recipeReminderIds = null
+            })
         }
     }
 }
 
 @Composable
-fun WasteCoApp(vm: WasteCoViewModel = viewModel()) {
+fun WasteCoApp(
+    vm: WasteCoViewModel = viewModel(),
+    reminderIds: IntArray? = null,
+    onReminderOpened: () -> Unit = {}
+) {
     var showSplash by remember { mutableStateOf(true) }
-    var currentTab by remember { mutableIntStateOf(0) } // 0:Home, 1:Fridge, 2:Recipe, 3:Shopping, 4:Profile
+    var currentTab by rememberSaveable { mutableIntStateOf(0) } // 0:Home, 1:Fridge, 2:Recipe, 3:Shopping, 4:Profile
     var isAddingItem by remember { mutableStateOf(false) }
+    var editingItem by remember { mutableStateOf<FoodItemEntity?>(null) }
+    var recipeFocusIds by rememberSaveable { mutableStateOf<IntArray?>(null) }
     var showNotificationScreen by remember { mutableStateOf(false) }
 
     // Simpan sementara photoUri dari AddItemScreen saat Save ditekan
-    var pendingPhotoUri by remember { mutableStateOf<String?>(null) }
 
     // Simpan ID resep yang di-dismiss & resep AI yang sudah dimasak lintas pergantian tab
     var dismissedRecipeIds by rememberSaveable { mutableStateOf<List<Int>>(emptyList()) }
@@ -98,6 +117,17 @@ fun WasteCoApp(vm: WasteCoViewModel = viewModel()) {
         return
     }
 
+    LaunchedEffect(reminderIds) {
+        if (reminderIds != null) {
+            recipeFocusIds = reminderIds
+            currentTab = 2
+            showNotificationScreen = false
+            isAddingItem = false
+            onReminderOpened()
+        }
+    }
+    val focusedStock = recipeFocusIds?.let { ids -> foodList.filter { it.id in ids } }.orEmpty()
+
     Scaffold(
         containerColor = CreamBg,
         topBar = {
@@ -127,6 +157,7 @@ fun WasteCoApp(vm: WasteCoViewModel = viewModel()) {
                         selected = !showNotificationScreen && !isAddingItem && currentTab == index,
                         onClick = {
                             currentTab = index
+                            recipeFocusIds = null
                             showNotificationScreen = false
                             isAddingItem = false
                         },
@@ -154,25 +185,16 @@ fun WasteCoApp(vm: WasteCoViewModel = viewModel()) {
                 // Sambungkan foodList & aksi Merge ke stok yang ada pada AddItemScreen
                 isAddingItem -> AddItemScreen(
                     existingFoodList = foodList,
+                    item = editingItem,
                     onBack = {
-                        pendingPhotoUri = null
                         isAddingItem = false
+                        editingItem = null
                     },
-                    onSavePhotoUri = { uri ->
-                        pendingPhotoUri = uri
-                    },
-                    onSaveItem = { name, amt, unit, cat, exp ->
-                        vm.addFoodItem(name, amt, unit, cat, exp, pendingPhotoUri)
-                        pendingPhotoUri = null
-                    },
-                    onMergeExistingItem = { existingItem, addedAmt, newExp ->
-                        vm.mergeFoodItemAmount(
-                            existingItem = existingItem,
-                            addedAmount = addedAmt,
-                            newExpiryMillis = newExp,
-                            newPhotoUri = pendingPhotoUri
-                        )
-                        pendingPhotoUri = null
+                    onMergeExistingItem = vm::mergeFoodItemAmount,
+                    onSaveItem = { name, amt, unit, cat, exp, photoUri ->
+                        val item = editingItem
+                        if (item == null) vm.addFoodItem(name, amt, unit, cat, exp, photoUri)
+                        else vm.editFoodItem(item, name, amt, unit, cat, exp, photoUri)
                     }
                 )
                 currentTab == 0 -> DashboardScreen(
@@ -191,22 +213,24 @@ fun WasteCoApp(vm: WasteCoViewModel = viewModel()) {
                 )
                 currentTab == 1 -> FridgeStockScreen(
                     foodList = foodList,
-                    onNavigateToAdd = { isAddingItem = true },
+                    onNavigateToAdd = { editingItem = null; isAddingItem = true },
+                    onEditItem = { editingItem = it; isAddingItem = true },
                     onMarkSaved = { vm.resolveFood(it, isSaved = true) },
                     onMarkWasted = { vm.resolveFood(it, isSaved = false) }
                 )
                 currentTab == 2 -> RecipeScreen(
                     foodList = foodList,
                     recipes = allRecipes,
+                    focusedIngredients = focusedStock.map { it.name }.distinct(),
                     isGeneratingAi = vm.isGeneratingAi,
                     aiPopupRecipe = vm.aiPopupRecipe,
                     aiErrorMessage = vm.aiErrorMessage,
                     onDismissAiPopup = { vm.dismissAiPopup() },
-                    onGenerateAi = { vm.generateAiRecipes(foodList) },
-                    // Otomatis masukkan bahan yang belum ada ke list belanjaan saat Cook dari RecipeScreen
-                    onCookRecipe = { recipe ->
-                        vm.cookRecipeAndAddMissingToShopping(recipe, foodList)
+                    onGenerateAi = {
+                        val candidates = focusedStock.ifEmpty { foodList }
+                        vm.generateAiRecipes(candidates.filter { it.expirationDateMillis >= System.currentTimeMillis() })
                     },
+                    onCookRecipe = { recipe -> vm.cookRecipeAndAddMissingToShopping(recipe, foodList) },
                     externalDismissedRecipeIds = dismissedRecipeIds,
                     externalCookedAiRecipeIds = cookedAiRecipeIds,
                     onDismissRecipeId = { id ->
@@ -231,7 +255,8 @@ fun WasteCoApp(vm: WasteCoViewModel = viewModel()) {
                         shoppingList = shoppingList,
                         overbuyingItem = vm.overbuyingExistingItem,
                         pendingAmountText = "$formattedPendingAmt ${vm.pendingShoppingUnit}",
-                        onAddShopping = { n, a, u -> vm.attemptAddShoppingItem(n, a, u) },
+                        onAddShopping = vm::attemptAddShoppingItem,
+                        onUpdatePrice = vm::updateShoppingPrice,
                         onTogglePurchased = vm::setShoppingPurchased,
                         onDeleteShopping = { vm.deleteShoppingItem(it) },
                         onConfirmBuyAnyway = { vm.confirmBuyAnyway() },

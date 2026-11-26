@@ -25,7 +25,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.example.wastecoaplikasi.data.ExpiryStatus
+import com.example.wastecoaplikasi.data.isExpiryReminderDue
 import com.example.wastecoaplikasi.data.FoodItemEntity
 import com.example.wastecoaplikasi.worker.ExpirationCheckWorker
 
@@ -36,7 +36,7 @@ fun NotificationScreen(
     onSeeItems: () -> Unit
 ) {
     val context = LocalContext.current
-    val urgentItems = foodList.filter { it.getStatus() != ExpiryStatus.GOOD }
+    val urgentItems = foodList.filter { it.isExpiryReminderDue() }
 
     Column(
         modifier = Modifier
@@ -56,12 +56,14 @@ fun NotificationScreen(
                 Text("Notification", fontSize = 20.sp, fontWeight = FontWeight.Bold)
             }
             OutlinedButton(
+                enabled = urgentItems.isNotEmpty(),
                 onClick = {
-                    val names = urgentItems.take(2).joinToString(", ") { it.name }.ifBlank { "Tomatoes" }
+                    val names = urgentItems.take(2).joinToString(", ") { it.name }
                     ExpirationCheckWorker.triggerLocalNotification(
                         context,
-                        "Don't Let Food Go to Waste!",
-                        "Some of your food items ($names) are nearing their expiration date."
+                        "Don't Let Food Go to Waste!", //[cite: 5]
+                        "Some of your food items ($names) are nearing their expiration date.",
+                        urgentItems.map { it.id }.toIntArray()
                     )
                 },
                 shape = RoundedCornerShape(50)
@@ -108,8 +110,7 @@ fun NotificationScreen(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceBetween
                     ) {
-                        Text("See items ->", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = ForestGreen)
-                        Text("10.30", fontSize = 11.sp, color = Color.Gray)
+                        Text("See items ->", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = ForestGreen) //[cite: 5]
                     }
                 }
             }

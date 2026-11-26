@@ -42,7 +42,8 @@ data class ShoppingItemEntity(
     val name: String,
     val amount: Double,
     val unit: String,
-    val isPurchased: Boolean = false
+    val isPurchased: Boolean = false,
+    val unitPrice: Long? = null
 )
 
 // Tabel Log untuk Gamifikasi C.E.R.M.A.T (Evaluasi Insight & Achievement)[cite: 1]

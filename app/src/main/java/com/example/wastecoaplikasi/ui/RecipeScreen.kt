@@ -54,6 +54,7 @@ fun RecipeScreen(
     isGeneratingAi: Boolean = false,
     aiPopupRecipe: RecipeEntity? = null,
     aiErrorMessage: String? = null,
+    focusedIngredients: List<String> = emptyList(),
     onDismissAiPopup: () -> Unit = {},
     onGenerateAi: () -> Unit = {},
     onCookRecipe: (RecipeEntity) -> Unit = {},
@@ -186,6 +187,9 @@ fun RecipeScreen(
                     fontWeight = FontWeight.Bold,
                     color = DarkText
                 )
+                if (focusedIngredients.isNotEmpty()) {
+                    Text("Bahan dari pengingat: ${focusedIngredients.joinToString()}", color = ForestGreen)
+                }
                 Spacer(modifier = Modifier.height(12.dp))
 
                 // Banner AI Recommendation sesuai Figma

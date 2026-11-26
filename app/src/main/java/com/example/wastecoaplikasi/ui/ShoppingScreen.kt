@@ -28,6 +28,8 @@ import androidx.compose.ui.window.Dialog
 import com.example.wastecoaplikasi.data.ExpiryStatus
 import com.example.wastecoaplikasi.data.FoodItemEntity
 import com.example.wastecoaplikasi.data.ShoppingItemEntity
+import java.text.NumberFormat
+import java.util.Locale
 
 @Composable
 fun ShoppingScreen(
@@ -35,7 +37,8 @@ fun ShoppingScreen(
     shoppingList: List<ShoppingItemEntity>,
     overbuyingItem: FoodItemEntity?,
     pendingAmountText: String,
-    onAddShopping: (String, Double, String) -> Unit,
+    onAddShopping: (String, Double, String, Long?) -> Unit,
+    onUpdatePrice: (Int, Long?) -> Unit,
     onTogglePurchased: (ShoppingItemEntity, Boolean) -> Unit,
     onDeleteShopping: (ShoppingItemEntity) -> Unit,
     onConfirmBuyAnyway: () -> Unit,
@@ -45,6 +48,15 @@ fun ShoppingScreen(
     var isAddFormVisible by remember { mutableStateOf(false) }
     var itemName by remember { mutableStateOf("") }
     var itemAmount by remember { mutableStateOf("") }
+    var itemPrice by remember { mutableStateOf("") }
+    var lastSubmittedPrice by remember { mutableStateOf("") }
+    var priceItem by remember { mutableStateOf<ShoppingItemEntity?>(null) }
+    val rupiah = remember { NumberFormat.getIntegerInstance(Locale.forLanguageTag("id-ID")) }
+    val planned = shoppingList.filterNot { it.isPurchased }
+    val missingPrices = planned.count { it.unitPrice == null }
+    val estimate = planned.sumOf { item ->
+        item.unitPrice?.takeIf { item.amount.isFinite() && item.amount > 0 }?.let { price -> item.amount.toBigDecimal() * price.toBigDecimal() } ?: java.math.BigDecimal.ZERO
+    }
     var lastSubmittedName by remember { mutableStateOf("") }
     var lastSubmittedAmount by remember { mutableStateOf("") }
 
@@ -65,6 +77,9 @@ fun ShoppingScreen(
         ) {
             Text("What To Buy?", fontSize = 22.sp, fontWeight = FontWeight.Bold, color = DarkText)
             Spacer(modifier = Modifier.height(10.dp))
+
+            Text("Estimasi belanja: Rp ${rupiah.format(estimate)}", fontWeight = FontWeight.SemiBold)
+            if (missingPrices > 0) Text("$missingPrices item belum punya harga", fontSize = 12.sp)
 
             StockSummaryRow(
                 total = foodList.size,
@@ -139,6 +154,9 @@ fun ShoppingScreen(
                                     color = if (item.isPurchased) ForestGreen else Color.Gray
                                 )
                             }
+                            TextButton(onClick = { priceItem = item }) {
+                                Text(item.unitPrice?.let { "Rp ${rupiah.format(it)}/${item.unit}" } ?: "Isi harga")
+                            }
                             IconButton(onClick = { onDeleteShopping(item) }) {
                                 Icon(Icons.Outlined.DeleteOutline, contentDescription = "Delete", tint = Color.Gray)
                             }
@@ -199,6 +217,14 @@ fun ShoppingScreen(
                             shape = RoundedCornerShape(12.dp)
                         )
 
+                        OutlinedTextField(
+                            value = itemPrice,
+                            onValueChange = { itemPrice = it.filter(Char::isDigit) },
+                            label = { Text("Harga per satuan (Rp, opsional)") },
+                            singleLine = true,
+                            modifier = Modifier.fillMaxWidth()
+                        )
+
                         Spacer(modifier = Modifier.height(12.dp))
                         Button(
                             onClick = {
@@ -206,12 +232,15 @@ fun ShoppingScreen(
                                     val (qty, unit) = parseAmountAndUnit(itemAmount)
                                     lastSubmittedName = itemName.trim()
                                     lastSubmittedAmount = itemAmount.trim()
-                                    onAddShopping(itemName.trim(), qty, unit)
+                                    lastSubmittedPrice = itemPrice
+                                    onAddShopping(itemName.trim(), qty, unit, itemPrice.toLongOrNull())
+                                    itemPrice = ""
                                     itemName = ""
                                     itemAmount = ""
                                     isAddFormVisible = false
                                 }
                             },
+                            enabled = itemName.isNotBlank() && (itemPrice.isBlank() || itemPrice.toLongOrNull() != null),
                             modifier = Modifier.fillMaxWidth(),
                             colors = ButtonDefaults.buttonColors(containerColor = ForestGreen),
                             shape = RoundedCornerShape(50)
@@ -237,6 +266,24 @@ fun ShoppingScreen(
                 Icon(Icons.Default.Add, contentDescription = "Add Shopping Item", modifier = Modifier.size(30.dp))
             }
         }
+    }
+
+    priceItem?.let { item ->
+        var price by remember(item.id) { mutableStateOf(item.unitPrice?.toString().orEmpty()) }
+        AlertDialog(
+            onDismissRequest = { priceItem = null },
+            title = { Text("Harga per ${item.unit}") },
+            text = {
+                OutlinedTextField(price, { price = it.filter(Char::isDigit) }, label = { Text("Rp") }, singleLine = true)
+            },
+            confirmButton = {
+                TextButton(
+                    enabled = price.isBlank() || price.toLongOrNull() != null,
+                    onClick = { onUpdatePrice(item.id, price.toLongOrNull()); priceItem = null }
+                ) { Text("Simpan") }
+            },
+            dismissButton = { TextButton(onClick = { priceItem = null }) { Text("Batal") } }
+        )
     }
 
     overbuyingItem?.let { existing ->
@@ -268,6 +315,7 @@ fun ShoppingScreen(
                         onClick = {
                             itemName = lastSubmittedName
                             itemAmount = lastSubmittedAmount
+                            itemPrice = lastSubmittedPrice
                             isAddFormVisible = true
                             onDismissOverbuying()
                         },

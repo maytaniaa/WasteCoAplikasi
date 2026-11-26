@@ -21,8 +21,7 @@ import java.util.concurrent.TimeUnit
         // Catatan: Jika di WasteCoEntities.kt kamu ada GamificationEntity atau ActivityLogEntity,
         // tambahkan koma di atas lalu tuliskan nama class-nya di sini juga.
     ],
-    // Naikkan versi database dari 4 ke 5 untuk kolom photoUri
-    version = 5,
+    version = 6,
     exportSchema = false
 )
 abstract class WasteCoDatabase : RoomDatabase() {
@@ -45,6 +44,26 @@ abstract class WasteCoDatabase : RoomDatabase() {
             }
         }
 
+        internal val migration5To6 = object : Migration(5, 6) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                if (!hasColumn(db, "food_items", "photoUri")) {
+                    db.execSQL("ALTER TABLE food_items ADD COLUMN photoUri TEXT")
+                }
+                if (!hasColumn(db, "shopping_items", "unitPrice")) {
+                    db.execSQL("ALTER TABLE shopping_items ADD COLUMN unitPrice INTEGER")
+                }
+            }
+        }
+
+        private fun hasColumn(db: SupportSQLiteDatabase, table: String, column: String): Boolean =
+            db.query("PRAGMA table_info($table)").use { cursor ->
+                val nameIndex = cursor.getColumnIndexOrThrow("name")
+                while (cursor.moveToNext()) {
+                    if (cursor.getString(nameIndex) == column) return@use true
+                }
+                false
+            }
+
         fun getDatabase(context: Context): WasteCoDatabase {
             return INSTANCE ?: synchronized(this) {
                 val instance = Room.databaseBuilder(
@@ -52,7 +71,7 @@ abstract class WasteCoDatabase : RoomDatabase() {
                     WasteCoDatabase::class.java,
                     "wasteco_database"
                 )
-                    .addMigrations(migration3To4, migration4To5)
+                    .addMigrations(migration3To4, migration4To5, migration5To6)
                     .addCallback(SeedDatabaseCallback())
                     .fallbackToDestructiveMigration(dropAllTables = true)
                     .build()
