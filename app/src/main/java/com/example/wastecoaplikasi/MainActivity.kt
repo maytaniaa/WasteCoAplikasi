@@ -151,8 +151,9 @@ fun WasteCoApp(vm: WasteCoViewModel = viewModel()) {
                         currentTab = 1
                     }
                 )
-                // Sambungkan photoUri dari AddItemScreen ke vm.addFoodItem
+                // Sambungkan foodList & aksi Merge ke stok yang ada pada AddItemScreen
                 isAddingItem -> AddItemScreen(
+                    existingFoodList = foodList,
                     onBack = {
                         pendingPhotoUri = null
                         isAddingItem = false
@@ -162,6 +163,15 @@ fun WasteCoApp(vm: WasteCoViewModel = viewModel()) {
                     },
                     onSaveItem = { name, amt, unit, cat, exp ->
                         vm.addFoodItem(name, amt, unit, cat, exp, pendingPhotoUri)
+                        pendingPhotoUri = null
+                    },
+                    onMergeExistingItem = { existingItem, addedAmt, newExp ->
+                        vm.mergeFoodItemAmount(
+                            existingItem = existingItem,
+                            addedAmount = addedAmt,
+                            newExpiryMillis = newExp,
+                            newPhotoUri = pendingPhotoUri
+                        )
                         pendingPhotoUri = null
                     }
                 )

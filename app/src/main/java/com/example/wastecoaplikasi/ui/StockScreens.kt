@@ -39,6 +39,33 @@ import com.example.wastecoaplikasi.data.FoodItemEntity
 import com.example.wastecoaplikasi.data.formatStockAmount
 import java.util.concurrent.TimeUnit
 
+// Helper normalisasi nama bahan untuk mendeteksi nama mirip seperti garlic vs garlics
+private fun normalizeIngredientName(rawName: String): String {
+    val cleaned = rawName.trim().lowercase().replace(Regex("\\s+"), " ")
+    if (cleaned.length <= 3) return cleaned
+    return when {
+        cleaned.endsWith("ies") && cleaned.length > 4 -> cleaned.dropLast(3) + "y"
+        cleaned.endsWith("es") && cleaned.length > 4 -> cleaned.dropLast(2)
+        cleaned.endsWith("s") && !cleaned.endsWith("ss") -> cleaned.dropLast(1)
+        else -> cleaned
+    }
+}
+
+private fun findSimilarExistingFood(
+    candidateName: String,
+    existingFoodList: List<FoodItemEntity>
+): FoodItemEntity? {
+    val normCandidate = normalizeIngredientName(candidateName)
+    if (normCandidate.isBlank()) return null
+
+    return existingFoodList.firstOrNull { item ->
+        val normExisting = normalizeIngredientName(item.name)
+        normExisting == normCandidate ||
+                (normCandidate.length >= 4 && normExisting.contains(normCandidate)) ||
+                (normExisting.length >= 4 && normCandidate.contains(normExisting))
+    }
+}
+
 // Helper membaca photoUri menjadi ImageBitmap
 @Composable
 private fun rememberStockItemBitmap(photoUri: String?): ImageBitmap? {
@@ -205,13 +232,23 @@ fun FridgeStockScreen(
 fun AddItemScreen(
     onBack: () -> Unit,
     onSaveItem: (String, Double, String, String, Long) -> Unit,
-    onSavePhotoUri: (String?) -> Unit = {}
+    onSavePhotoUri: (String?) -> Unit = {},
+    // Parameter untuk deteksi nama mirip & opsi Merge vs New Batch
+    existingFoodList: List<FoodItemEntity> = emptyList(),
+    onMergeExistingItem: ((FoodItemEntity, Double, Long) -> Unit)? = null
 ) {
     var name by remember { mutableStateOf("") }
     var amount by remember { mutableStateOf("1") }
     var unit by remember { mutableStateOf("pcs") }
     var daysUntilExpiry by remember { mutableStateOf("3") }
     var category by remember { mutableStateOf("Vegetables") }
+
+    // State untuk menyimpan item mirip yang ditemukan & input pending saat Save
+    var similarExistingItem by remember { mutableStateOf<FoodItemEntity?>(null) }
+    var pendingSaveData by remember { mutableStateOf<Triple<String, Double, String>?>(null) }
+    var pendingExpiryMillis by remember { mutableStateOf<Long?>(null) }
+    var pendingCategory by remember { mutableStateOf("Vegetables") }
+    var pendingSavedPhotoUri by remember { mutableStateOf<String?>(null) }
 
     val context = LocalContext.current
     var selectedImageUri by remember { mutableStateOf<Uri?>(null) }
@@ -309,6 +346,81 @@ fun AddItemScreen(
                     }
                 ) {
                     Text("Gallery", color = DarkText, fontWeight = FontWeight.SemiBold)
+                }
+            }
+        )
+    }
+
+    // Dialog Opsi 3 — Merge Quantities vs Create New Batch saat nama mirip sudah ada
+    val matchedItem = similarExistingItem
+    val saveData = pendingSaveData
+    val expMillis = pendingExpiryMillis
+    if (matchedItem != null && saveData != null && expMillis != null) {
+        val existingDays = matchedItem.getRemainingDays()
+        val existingExpiryText = when {
+            existingDays < 0 -> "Expired ${-existingDays}d ago"
+            existingDays == 0L -> "Expires today"
+            existingDays == 1L -> "Expires tomorrow"
+            else -> "Expires in $existingDays days"
+        }
+
+        AlertDialog(
+            onDismissRequest = {
+                similarExistingItem = null
+            },
+            containerColor = Color.White,
+            shape = RoundedCornerShape(20.dp),
+            title = {
+                Text(
+                    text = "Similar Item Found",
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 17.sp,
+                    color = DarkText
+                )
+            },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        text = "You already have \"${matchedItem.name}\" (${formatStockAmount(matchedItem.amount)} ${matchedItem.unit}, $existingExpiryText) in your fridge.",
+                        fontSize = 13.sp,
+                        color = DarkText
+                    )
+                    Text(
+                        text = "Choose how to add ${formatStockAmount(saveData.second)} ${saveData.third} of \"${saveData.first}\":",
+                        fontSize = 12.sp,
+                        color = Color.Gray
+                    )
+                }
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        if (onMergeExistingItem != null) {
+                            onSavePhotoUri(pendingSavedPhotoUri)
+                            onMergeExistingItem(matchedItem, saveData.second, expMillis)
+                        } else {
+                            onSavePhotoUri(pendingSavedPhotoUri)
+                            onSaveItem(saveData.first, saveData.second, saveData.third, pendingCategory, expMillis)
+                        }
+                        similarExistingItem = null
+                        onBack()
+                    },
+                    colors = ButtonDefaults.buttonColors(containerColor = ForestGreen),
+                    shape = RoundedCornerShape(50)
+                ) {
+                    Text("Merge Quantities", color = Color.White, fontWeight = FontWeight.SemiBold, fontSize = 12.sp)
+                }
+            },
+            dismissButton = {
+                TextButton(
+                    onClick = {
+                        onSavePhotoUri(pendingSavedPhotoUri)
+                        onSaveItem(saveData.first, saveData.second, saveData.third, pendingCategory, expMillis)
+                        similarExistingItem = null
+                        onBack()
+                    }
+                ) {
+                    Text("Create New Batch", color = DarkText, fontWeight = FontWeight.SemiBold, fontSize = 12.sp)
                 }
             }
         )
@@ -501,12 +613,26 @@ fun AddItemScreen(
                 Button(
                     onClick = {
                         if (name.isNotBlank()) {
+                            val cleanName = name.trim()
+                            val parsedAmt = amount.toDoubleOrNull() ?: 1.0
+                            val cleanUnit = unit.ifBlank { "pcs" }
                             val days = daysUntilExpiry.toLongOrNull() ?: 3L
                             val expiryMillis = System.currentTimeMillis() + TimeUnit.DAYS.toMillis(days) + TimeUnit.HOURS.toMillis(6)
                             val savedPhotoUri = selectedImageUri?.let { persistImageToInternalStorage(it) }
-                            onSavePhotoUri(savedPhotoUri)
-                            onSaveItem(name.trim(), amount.toDoubleOrNull() ?: 1.0, unit.ifBlank { "pcs" }, category, expiryMillis)
-                            onBack()
+
+                            // Cek stok mirip sebelum simpan; jika ada, tampilkan pilihan Merge vs New Batch
+                            val matched = findSimilarExistingFood(cleanName, existingFoodList)
+                            if (matched != null && onMergeExistingItem != null) {
+                                similarExistingItem = matched
+                                pendingSaveData = Triple(cleanName, parsedAmt, cleanUnit)
+                                pendingExpiryMillis = expiryMillis
+                                pendingCategory = category
+                                pendingSavedPhotoUri = savedPhotoUri
+                            } else {
+                                onSavePhotoUri(savedPhotoUri)
+                                onSaveItem(cleanName, parsedAmt, cleanUnit, category, expiryMillis)
+                                onBack()
+                            }
                         }
                     },
                     modifier = Modifier

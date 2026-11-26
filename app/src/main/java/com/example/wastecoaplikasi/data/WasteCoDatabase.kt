@@ -52,9 +52,7 @@ abstract class WasteCoDatabase : RoomDatabase() {
                     WasteCoDatabase::class.java,
                     "wasteco_database"
                 )
-                    // === [DIUBAH: Daftarkan migration4To5] ===
                     .addMigrations(migration3To4, migration4To5)
-                    // === [AKHIR UBAHAN] ===
                     .addCallback(SeedDatabaseCallback())
                     .fallbackToDestructiveMigration(dropAllTables = true)
                     .build()
@@ -63,8 +61,7 @@ abstract class WasteCoDatabase : RoomDatabase() {
             }
         }
 
-        // Perbaiki inferensi tipe & isi resep bawaan yang belum ada di tabel recipes
-        // Dipanggil oleh WasteCoViewModel agar 10 katalog resep otomatis terisi ke database
+        // Dipanggil oleh WasteCoViewModel agar katalog resep otomatis terisi & ter-update ke database
         suspend fun ensureRecipesPopulated(dao: WasteCoDao) {
             val defaults = defaultTenRecipes()
             if (dao.getRecipeCount() == 0) {
@@ -166,11 +163,81 @@ abstract class WasteCoDatabase : RoomDatabase() {
                 cookingTime = "25 Mins",
                 ingredientsRaw = "Sliced Beef (200 gr)|Bell Pepper (1 pc)|Onion (1/2 pc)|Garlic (2 cloves)|Blackpepper Sauce (2 tbsp)",
                 stepsRaw = "Marinasi irisan daging sapi dengan saus lada hitam selama 10 menit.|Tumis bawang putih dan bawang bombay hingga harum.|Masukkan daging sapi dan masak dengan api besar hingga berubah warna.|Tambahkan potongan paprika, aduk cepat 2 menit agar tetap segar dan renyah."
+            ),
+            RecipeEntity(
+                title = "Crispy Garlic Potato Wedges",
+                category = "Snack & Dessert",
+                cookingTime = "25 Mins",
+                ingredientsRaw = "Potatoes (2 pcs)|Garlic (2 cloves)|Cooking Oil (2 tbsp)|Salt & Pepper",
+                stepsRaw = "Cuci bersih kentang dan potong memanjang seperti wedges tanpa dikupas.|Campurkan kentang dengan bawang putih cincang, minyak, garam, dan lada.|Panggang atau goreng hingga bagian luar renyah dan bagian dalam empuk.|Angkat, tiriskan, lalu sajikan hangat."
+            ),
+            RecipeEntity(
+                title = "Tomato & Spinach Egg Scramble",
+                category = "Breakfast",
+                cookingTime = "10 Mins",
+                ingredientsRaw = "Eggs (2 pcs)|Tomatoes (1 pc)|Spinach (1 handful)|Garlic (1 clove)|Butter (1 tsp)",
+                stepsRaw = "Potong dadu tomat dan kocok lepas telur dengan sedikit garam.|Lelehkan mentega, tumis bawang putih dan tomat hingga agak lunak.|Masukkan bayam hingga layu, lalu tuang telur.|Aduk perlahan hingga telur matang lembut dan tetap juicy."
+            ),
+            RecipeEntity(
+                title = "Warm Apple Cinnamon Oatmeal",
+                category = "Breakfast",
+                cookingTime = "12 Mins",
+                ingredientsRaw = "Rolled Oats (60 gr)|Apples (1 pc)|Fresh Milk (150 ml)|Honey (1 tbsp)|Cinnamon (1/2 tsp)",
+                stepsRaw = "Potong kecil apel dan masak bersama susu serta kayu manis dengan api kecil.|Masukkan rolled oats sambil terus diaduk selama 5-7 menit hingga mengental.|Matikan api, tambahkan madu, lalu aduk rata.|Sajikan hangat untuk sarapan praktis."
+            ),
+            RecipeEntity(
+                title = "Savory Chicken & Spinach Soup",
+                category = "Soup",
+                cookingTime = "25 Mins",
+                ingredientsRaw = "Chicken Breast (200 gr)|Spinach (1 handful)|Carrots (1 pc)|Garlic (2 cloves)|Water (400 ml)",
+                stepsRaw = "Rebus dada ayam dan wortel hingga matang, lalu suwir ayam dan potong wortel.|Tumis bawang putih sebentar lalu masukkan ke dalam kuah kaldu.|Tambahkan bayam dan bumbui dengan garam serta lada.|Masak 2 menit hingga bayam layu lalu sajikan hangat."
+            ),
+            RecipeEntity(
+                title = "Herb Garlic Roasted Chicken",
+                category = "Main Course",
+                cookingTime = "35 Mins",
+                ingredientsRaw = "Chicken Breast (250 gr)|Garlic (3 cloves)|Butter (1 tbsp)|Lemon Juice (1 tsp)|Salt & Pepper",
+                stepsRaw = "Lumuri dada ayam dengan garam, lada, air lemon, dan bawang putih cincang.|Lelehkan mentega di teflon dan panggang ayam hingga kecokelatan di kedua sisi.|Sirami ayam dengan lelehan mentega bawang putih selama memasak.|Pastikan bagian dalam ayam matang sempurna sebelum diangkat."
+            ),
+            RecipeEntity(
+                title = "Crunchy Carrot & Apple Salad",
+                category = "Healthy",
+                cookingTime = "10 Mins",
+                ingredientsRaw = "Carrots (1 pc)|Apples (1 pc)|Plain Yogurt (3 tbsp)|Lemon Juice (1 tsp)|Honey (1 tsp)",
+                stepsRaw = "Parut kasar wortel dan iris tipis apel segar.|Campurkan yogurt, air lemon, dan madu sebagai dressing.|Aduk rata wortel dan apel bersama dressing hingga terbalut merata.|Sajikan langsung agar teksturnya tetap segar dan renyah."
+            ),
+            RecipeEntity(
+                title = "Cheesy Baked Potato Halves",
+                category = "Snack & Dessert",
+                cookingTime = "30 Mins",
+                ingredientsRaw = "Potatoes (2 pcs)|Cheddar Cheese (40 gr)|Butter (1 tbsp)|Spring Onion (1 stalk)",
+                stepsRaw = "Belah dua kentang yang sudah direbus atau dikukus hingga empuk.|Kerok sedikit bagian tengah kentang, campur dengan mentega dan separuh keju.|Isi kembali kulit kentang dengan adonan, taburi sisa keju dan daun bawang.|Panggang hingga keju meleleh keemasan lalu sajikan."
+            ),
+            RecipeEntity(
+                title = "Tomato Garlic Pasta Toss",
+                category = "Main Course",
+                cookingTime = "20 Mins",
+                ingredientsRaw = "Pasta (150 gr)|Tomatoes (2 pcs)|Garlic (3 cloves)|Cooking Oil (1.5 tbsp)|Salt & Pepper",
+                stepsRaw = "Rebus pasta hingga al dente, lalu tiriskan dan sisihkan sedikit air rebusannya.|Tumis bawang putih cincang dengan minyak hingga harum, lalu masukkan potongan tomat.|Masak tomat hingga hancur menjadi saus, lalu masukkan pasta dan sedikit air rebusan.|Aduk rata dengan garam dan lada, masak 2 menit lalu sajikan."
+            ),
+            RecipeEntity(
+                title = "Golden Tofu & Veggie Bowl",
+                category = "Healthy",
+                cookingTime = "20 Mins",
+                ingredientsRaw = "Tofu (200 gr)|Cooked Rice (1 plate)|Carrots (1 pc)|Spinach (1 handful)|Soy Sauce (1 tbsp)",
+                stepsRaw = "Goreng potongan tahu hingga keemasan dan tiriskan.|Tumis wortel dan bayam sebentar dengan sedikit kecap asin.|Tata nasi hangat di mangkuk, lalu beri topping tahu dan sayuran tumis.|Sajikan selagi hangat sebagai menu bowl seimbang."
+            ),
+            RecipeEntity(
+                title = "Creamy Milk & Banana Smoothie",
+                category = "Snack & Dessert",
+                cookingTime = "5 Mins",
+                ingredientsRaw = "Ripe Banana (2 pcs)|Fresh Milk (200 ml)|Plain Yogurt (2 tbsp)|Honey (1 tbsp)",
+                stepsRaw = "Potong-potong pisang matang lalu masukkan ke dalam blender.|Tambahkan susu segar, yogurt, dan madu.|Blender hingga halus dan lembut.|Tuang ke gelas dan sajikan dingin."
             )
         )
     }
 
-    // Mengisi 10 item awal kulkas & 10 resep saat database pertama kali dibuat
+    // Mengisi 10 item awal kulkas & resep saat database pertama kali dibuat
     private class SeedDatabaseCallback : Callback() {
         override fun onCreate(db: SupportSQLiteDatabase) {
             super.onCreate(db)
@@ -196,7 +263,7 @@ abstract class WasteCoDatabase : RoomDatabase() {
                     dao.insertShoppingItem(ShoppingItemEntity(name = "Cooking Oil", amount = 1.0, unit = "ltr"))
                     dao.insertShoppingItem(ShoppingItemEntity(name = "Onion", amount = 500.0, unit = "gr"))
 
-                    // Isi 10 katalog resep awal
+                    // Isi katalog resep awal
                     ensureRecipesPopulated(dao)
                 }
             }

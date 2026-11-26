@@ -197,6 +197,25 @@ class WasteCoViewModel(application: Application) : AndroidViewModel(application)
         }
     }
 
+    // Gabungkan jumlah item baru ke stok yang sudah ada (Opsi 3)
+    fun mergeFoodItemAmount(
+        existingItem: FoodItemEntity,
+        addedAmount: Double,
+        newExpiryMillis: Long,
+        newPhotoUri: String? = null
+    ) {
+        viewModelScope.launch {
+            val currentInDb = dao.getFood(existingItem.id) ?: existingItem
+            val updatedItem = currentInDb.copy(
+                amount = currentInDb.amount + addedAmount,
+                // Utamakan tanggal kedaluwarsa yang lebih cepat agar status urgensi tetap aman
+                expirationDateMillis = minOf(currentInDb.expirationDateMillis, newExpiryMillis),
+                photoUri = newPhotoUri ?: currentInDb.photoUri
+            )
+            dao.updateFood(updatedItem)
+        }
+    }
+
     fun resolveFood(item: FoodItemEntity, isSaved: Boolean) {
         viewModelScope.launch {
             dao.resolveFoodItem(item, isSaved)
