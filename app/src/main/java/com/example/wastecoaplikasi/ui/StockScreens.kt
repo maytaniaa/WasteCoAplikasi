@@ -21,6 +21,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.wastecoaplikasi.data.ExpiryStatus
 import com.example.wastecoaplikasi.data.FoodItemEntity
+import com.example.wastecoaplikasi.data.formatStockAmount
 import java.util.concurrent.TimeUnit
 
 @Composable
@@ -133,7 +134,7 @@ fun FridgeStockScreen(
                                         .border(1.dp, Color.LightGray, CircleShape),
                                     contentAlignment = Alignment.Center
                                 ) {
-                                    Text("${item.amount.toInt()} ${item.unit}", fontSize = 10.sp, fontWeight = FontWeight.Medium)
+                                    Text("${formatStockAmount(item.amount)} ${item.unit}", fontSize = 10.sp, fontWeight = FontWeight.Medium)
                                 }
                             }
 

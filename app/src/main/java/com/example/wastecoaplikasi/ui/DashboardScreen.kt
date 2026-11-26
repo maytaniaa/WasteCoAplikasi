@@ -14,10 +14,6 @@ import androidx.compose.material.icons.outlined.Restaurant
 import androidx.compose.material.icons.outlined.Schedule
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -31,25 +27,20 @@ import androidx.compose.ui.unit.sp
 import com.example.wastecoaplikasi.data.ExpiryStatus
 import com.example.wastecoaplikasi.data.FoodItemEntity
 import com.example.wastecoaplikasi.data.RecipeEntity
-import com.example.wastecoaplikasi.data.RecipeModel
 
 @Composable
 fun DashboardScreen(
     userName: String,
     foodList: List<FoodItemEntity>,
     recommendedTriple: Triple<RecipeEntity, Int, Boolean>?,
-    onCookRecipe: (RecipeEntity) -> Unit,
     onNavigateToStock: () -> Unit,
     onNavigateToRecipe: () -> Unit
 ) {
     val goodCount = foodList.count { it.getStatus() == ExpiryStatus.GOOD }
     val soonCount = foodList.count { it.getStatus() == ExpiryStatus.EXPIRED_SOON }
     val urgentCount = foodList.count { it.getStatus() == ExpiryStatus.USE_IMMEDIATELY }
-    val urgentItems = foodList.filter { it.getStatus() == ExpiryStatus.USE_IMMEDIATELY }
-    var showRecipeDetail by remember { mutableStateOf(false) }
     val topRecipe = recommendedTriple?.first
     val availableIngredientsCount = recommendedTriple?.second ?: 0
-    val isPrioritizingExpiring = recommendedTriple?.third ?: false
 
 
 
@@ -103,65 +94,6 @@ fun DashboardScreen(
                         Text("${foodList.size}", fontWeight = FontWeight.Bold, fontSize = 18.sp)
                         Text("Items", fontSize = 11.sp, color = Color.Gray)
                     }
-                }
-            }
-        }
-
-        Spacer(modifier = Modifier.height(16.dp))
-
-        Card(
-            modifier = Modifier
-                .fillMaxWidth()
-                .clickable { showRecipeDetail = true },
-            shape = RoundedCornerShape(18.dp),
-            colors = CardDefaults.cardColors(containerColor = Color.White),
-            elevation = CardDefaults.cardElevation(2.dp)
-        ) {
-            Column(modifier = Modifier.padding(16.dp)) {
-                Text("Recommended Recipe", fontWeight = FontWeight.Bold, fontSize = 15.sp)
-                Spacer(modifier = Modifier.height(10.dp))
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Box(
-                        modifier = Modifier
-                            .size(56.dp)
-                            .clip(RoundedCornerShape(12.dp))
-                            .background(SoftSageCard),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Icon(Icons.Outlined.Restaurant, contentDescription = null, tint = ForestGreen)
-                    }
-                    Spacer(modifier = Modifier.width(12.dp))
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = topRecipe?.title ?: "Creamy Tomato Chicken",
-                            fontWeight = FontWeight.Bold,
-                            fontSize = 14.sp
-                        )
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Icon(
-                                imageVector = Icons.Outlined.Schedule,
-                                contentDescription = null,
-                                modifier = Modifier.size(14.dp),
-                                tint = Color.Gray
-                            )
-                            Spacer(modifier = Modifier.width(4.dp))
-                            Text(
-                                text = topRecipe?.cookingTime ?: "25 Mins",
-                                fontSize = 12.sp,
-                                color = Color.Gray
-                            )
-                        }
-                        Text(
-                            text = "$availableIngredientsCount Ingredients Available",
-                            fontSize = 12.sp,
-                            color = ForestGreen,
-                            fontWeight = FontWeight.Medium
-                        )
-                    }
-                    Icon(Icons.Outlined.ChevronRight, contentDescription = null)
                 }
             }
         }

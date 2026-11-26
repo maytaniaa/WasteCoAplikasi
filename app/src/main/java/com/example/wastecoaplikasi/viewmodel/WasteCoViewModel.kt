@@ -1,6 +1,7 @@
 package com.example.wastecoaplikasi.viewmodel
 
 import android.app.Application
+import android.widget.Toast
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -10,7 +11,6 @@ import com.example.wastecoaplikasi.data.ExpiryStatus
 import com.example.wastecoaplikasi.data.FoodItemEntity
 import com.example.wastecoaplikasi.data.GeminiRecipeService
 import com.example.wastecoaplikasi.data.RecipeEntity
-import com.example.wastecoaplikasi.data.RecipeModel
 import com.example.wastecoaplikasi.data.ShoppingItemEntity
 import com.example.wastecoaplikasi.data.WasteCoDatabase
 import kotlinx.coroutines.flow.*
@@ -148,25 +148,14 @@ class WasteCoViewModel(application: Application) : AndroidViewModel(application)
     fun cookRecipeAndDeductStock(recipe: RecipeEntity) {
         viewModelScope.launch {
             val ingredients = recipe.getIngredientsList()
-            val matched = foodList.value.filter { stock ->
-                ingredients.any { ing ->
-                    ing.contains(stock.name, ignoreCase = true) ||
-                            stock.name.contains(ing.substringBefore("(").trim(), ignoreCase = true)
-                }
+            val used = dao.cookRecipeAndConsumeIngredients(ingredients)
+            if (used < ingredients.size) {
+                Toast.makeText(
+                    getApplication(),
+                    "Stok dipotong untuk ${used}/${ingredients.size} bahan. Periksa stok, takaran, dan satuan bahan lainnya.",
+                    Toast.LENGTH_LONG
+                ).show()
             }
-            if (matched.isNotEmpty()) {
-                dao.cookRecipeAndConsumeIngredients(matched)
-            }
-        }
-    }
-
-    // Overload lama agar kompatibel jika masih dipanggil dengan RecipeModel
-    fun cookRecipeAndDeductStock(recipe: RecipeModel) {
-        viewModelScope.launch {
-            val matched = foodList.value.filter { stock ->
-                recipe.ingredients.any { ing -> stock.name.equals(ing, ignoreCase = true) }
-            }
-            dao.cookRecipeAndConsumeIngredients(matched)
         }
     }
 
@@ -202,9 +191,13 @@ class WasteCoViewModel(application: Application) : AndroidViewModel(application)
         overbuyingExistingItem = null
     }
 
-    fun toggleShoppingPurchased(item: ShoppingItemEntity) {
+    fun setShoppingPurchased(item: ShoppingItemEntity, purchased: Boolean) {
         viewModelScope.launch {
-            dao.togglePurchaseAndSyncToFridge(item)
+            if (!dao.setPurchaseAndSyncToFridge(item.id, purchased)) {
+                val message = if (purchased) "Jumlah pembelian harus lebih dari nol."
+                    else "Pembelian lama atau stok yang sudah digunakan tidak bisa dibatalkan."
+                Toast.makeText(getApplication(), message, Toast.LENGTH_LONG).show()
+            }
         }
     }
 

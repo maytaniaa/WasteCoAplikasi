@@ -4,6 +4,7 @@ import android.content.Context
 import androidx.room.Database
 import androidx.room.Room
 import androidx.room.RoomDatabase
+import androidx.room.migration.Migration
 import androidx.sqlite.db.SupportSQLiteDatabase
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -20,7 +21,7 @@ import java.util.concurrent.TimeUnit
         // Catatan: Jika di WasteCoEntities.kt kamu ada GamificationEntity atau ActivityLogEntity,
         // tambahkan koma di atas lalu tuliskan nama class-nya di sini juga.
     ],
-    version = 3,
+    version = 4,
     exportSchema = false
 )
 abstract class WasteCoDatabase : RoomDatabase() {
@@ -30,6 +31,12 @@ abstract class WasteCoDatabase : RoomDatabase() {
         @Volatile
         private var INSTANCE: WasteCoDatabase? = null
 
+        internal val migration3To4 = object : Migration(3, 4) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE food_items ADD COLUMN shoppingItemId INTEGER")
+            }
+        }
+
         fun getDatabase(context: Context): WasteCoDatabase {
             return INSTANCE ?: synchronized(this) {
                 val instance = Room.databaseBuilder(
@@ -37,6 +44,7 @@ abstract class WasteCoDatabase : RoomDatabase() {
                     WasteCoDatabase::class.java,
                     "wasteco_database"
                 )
+                    .addMigrations(migration3To4)
                     .addCallback(SeedDatabaseCallback())
                     .fallbackToDestructiveMigration(dropAllTables = true)
                     .build()

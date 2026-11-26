@@ -23,6 +23,18 @@ interface WasteCoDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertFood(item: FoodItemEntity)
 
+    @Query("SELECT * FROM food_items WHERE id = :id")
+    suspend fun getFood(id: Int): FoodItemEntity?
+
+    @Query("SELECT * FROM food_items WHERE shoppingItemId = :shoppingItemId LIMIT 1")
+    suspend fun getPurchasedBatch(shoppingItemId: Int): FoodItemEntity?
+
+    @Query("SELECT * FROM food_items WHERE TRIM(name) = :name COLLATE NOCASE ORDER BY expirationDateMillis, id")
+    suspend fun getIngredientBatches(name: String): List<FoodItemEntity>
+
+    @Query("SELECT * FROM shopping_items WHERE id = :id")
+    suspend fun getShoppingItem(id: Int): ShoppingItemEntity?
+
     @Update
     suspend fun updateFood(item: FoodItemEntity)
 
@@ -54,50 +66,82 @@ interface WasteCoDao {
     // --- CRUD CERDAS 1: Tandai Dimasak (Saved) vs Terbuang (Wasted) + Poin Gamifikasi ---
     @Transaction
     suspend fun resolveFoodItem(item: FoodItemEntity, isSaved: Boolean) {
+        val currentItem = getFood(item.id) ?: return
         val points = if (isSaved) 15 else 0
+        recordFoodUse(currentItem, currentItem.amount, isSaved, points)
+        deleteFood(currentItem)
+    }
+
+    suspend fun recordFoodUse(item: FoodItemEntity, amount: Double, isSaved: Boolean, points: Int) {
         insertWasteLog(
             WasteLogEntity(
                 itemName = item.name,
-                amount = item.amount,
+                amount = amount,
                 unit = item.unit,
                 actionType = if (isSaved) "SAVED" else "WASTED",
                 pointsEarned = points
             )
         )
-        deleteFood(item)
     }
 
-    // --- CRUD CERDAS 2: Centang Belanja -> Otomatis Masuk ke Stok Kulkas ---
     @Transaction
-    suspend fun togglePurchaseAndSyncToFridge(shoppingItem: ShoppingItemEntity) {
-        val newStatus = !shoppingItem.isPurchased
-        updateShoppingItem(shoppingItem.copy(isPurchased = newStatus))
+    suspend fun setPurchaseAndSyncToFridge(itemId: Int, purchased: Boolean): Boolean {
+        val item = getShoppingItem(itemId) ?: return false
+        if (item.isPurchased == purchased) return true
 
-        if (newStatus) {
-            val existing = findExistingStock(shoppingItem.name)
-            val defaultExpiry = System.currentTimeMillis() + TimeUnit.DAYS.toMillis(7)
-            if (existing != null) {
-                updateFood(existing.copy(amount = existing.amount + shoppingItem.amount))
-            } else {
-                insertFood(
-                    FoodItemEntity(
-                        name = shoppingItem.name,
-                        amount = shoppingItem.amount,
-                        unit = shoppingItem.unit,
-                        category = "Groceries",
-                        expirationDateMillis = defaultExpiry
-                    )
+        if (purchased) {
+            if (!item.amount.isFinite() || item.amount <= 0.0) return false
+            // Keep the purchase separate so its quantity, unit, and expiry remain intact.
+            insertFood(
+                FoodItemEntity(
+                    name = item.name,
+                    amount = item.amount,
+                    unit = item.unit,
+                    category = "Groceries",
+                    expirationDateMillis = System.currentTimeMillis() + TimeUnit.DAYS.toMillis(7),
+                    shoppingItemId = item.id
                 )
-            }
+            )
+        } else {
+            // Older purchases and batches already consumed cannot be reversed safely.
+            val batch = getPurchasedBatch(item.id) ?: return false
+            if (!sameStockAmount(batch.amount, item.amount)) return false
+            deleteFood(batch)
         }
+        updateShoppingItem(item.copy(isPurchased = purchased))
+        return true
     }
 
-    // --- CRUD CERDAS 3: Masak Resep AI -> Otomatis Pakai Bahan Terkait di Kulkas ---
     @Transaction
-    suspend fun cookRecipeAndConsumeIngredients(matchedItems: List<FoodItemEntity>) {
-        matchedItems.forEach { item ->
-            resolveFoodItem(item, isSaved = true)
+    suspend fun cookRecipeAndConsumeIngredients(ingredients: List<String>): Int {
+        var used = 0
+        for (text in ingredients) {
+            val ingredient = IngredientQuantity.parse(text) ?: continue
+            val compatible = getIngredientBatches(ingredient.name).mapNotNull { batch ->
+                if (batch.amount <= 0.0 || batch.expirationDateMillis < System.currentTimeMillis()) {
+                    return@mapNotNull null
+                }
+                val amount = convertStockAmount(batch.amount, batch.unit, ingredient.unit)
+                    ?: return@mapNotNull null
+                batch to amount
+            }
+            val total = compatible.sumOf { it.second }
+            if (total < ingredient.amount && !sameStockAmount(total, ingredient.amount)) continue
+
+            var remaining = ingredient.amount
+            for ((batch, available) in compatible) {
+                val takeAll = available <= remaining || sameStockAmount(available, remaining)
+                val usedAmount = if (takeAll) batch.amount
+                    else checkNotNull(convertStockAmount(remaining, ingredient.unit, batch.unit))
+                recordFoodUse(batch, usedAmount, isSaved = true, points = if (remaining == ingredient.amount) 15 else 0)
+                if (takeAll) deleteFood(batch)
+                else updateFood(batch.copy(amount = batch.amount - usedAmount))
+                if (!takeAll || sameStockAmount(remaining, available)) break
+                remaining -= available
+            }
+            used++
         }
+        return used
     }
 
     // --- AUTENTIKASI PENGGUNA ---

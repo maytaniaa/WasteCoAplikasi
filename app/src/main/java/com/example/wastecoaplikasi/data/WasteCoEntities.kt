@@ -17,7 +17,8 @@ data class FoodItemEntity(
     val amount: Double,
     val unit: String,           // pcs, gr, kg[cite: 3, 4]
     val category: String,       // Sayur, Buah, Protein, Dairy, dll.
-    val expirationDateMillis: Long
+    val expirationDateMillis: Long,
+    val shoppingItemId: Int? = null
 ) {
     fun getRemainingDays(): Long {
         val diff = expirationDateMillis - System.currentTimeMillis()

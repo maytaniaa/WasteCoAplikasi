@@ -36,7 +36,7 @@ fun ShoppingScreen(
     overbuyingItem: FoodItemEntity?,
     pendingAmountText: String,
     onAddShopping: (String, Double, String) -> Unit,
-    onTogglePurchased: (ShoppingItemEntity) -> Unit,
+    onTogglePurchased: (ShoppingItemEntity, Boolean) -> Unit,
     onDeleteShopping: (ShoppingItemEntity) -> Unit,
     onConfirmBuyAnyway: () -> Unit,
     onDismissOverbuying: () -> Unit
@@ -122,7 +122,7 @@ fun ShoppingScreen(
                         ) {
                             Checkbox(
                                 checked = item.isPurchased,
-                                onCheckedChange = { onTogglePurchased(item) },
+                                onCheckedChange = { onTogglePurchased(item, it) },
                                 colors = CheckboxDefaults.colors(checkedColor = ForestGreen)
                             )
                             Column(modifier = Modifier.weight(1f)) {

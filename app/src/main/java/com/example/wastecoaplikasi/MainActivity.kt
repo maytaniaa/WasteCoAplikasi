@@ -152,7 +152,6 @@ fun WasteCoApp(vm: WasteCoViewModel = viewModel()) {
                     userName = vm.userName,
                     foodList = foodList,
                     recommendedTriple = recommendedTriple,
-                    onCookRecipe = { vm.cookRecipeAndDeductStock(it) },
                     onNavigateToStock = { currentTab = 1 },
                     onNavigateToRecipe = { currentTab = 2 }
                 )
@@ -183,7 +182,7 @@ fun WasteCoApp(vm: WasteCoViewModel = viewModel()) {
                         overbuyingItem = vm.overbuyingExistingItem,
                         pendingAmountText = "$formattedPendingAmt ${vm.pendingShoppingUnit}",
                         onAddShopping = { n, a, u -> vm.attemptAddShoppingItem(n, a, u) },
-                        onTogglePurchased = { vm.toggleShoppingPurchased(it) },
+                        onTogglePurchased = vm::setShoppingPurchased,
                         onDeleteShopping = { vm.deleteShoppingItem(it) },
                         onConfirmBuyAnyway = { vm.confirmBuyAnyway() },
                         onDismissOverbuying = { vm.dismissOverbuyingModal() }
