@@ -92,11 +92,26 @@ interface WasteCoDao {
         }
     }
 
-    // --- CRUD CERDAS 3: Masak Resep AI -> Otomatis Pakai Bahan Terkait di Kulkas ---
+    // --- CRUD CERDAS 3: Masak Resep AI -> Kurangi Stok Sesuai Takaran Resep ---
     @Transaction
-    suspend fun cookRecipeAndConsumeIngredients(matchedItems: List<FoodItemEntity>) {
-        matchedItems.forEach { item ->
-            resolveFoodItem(item, isSaved = true)
+    suspend fun consumeIngredientPartially(item: FoodItemEntity, usedAmount: Double) {
+        val actualUsed = minOf(item.amount, usedAmount)
+        val remaining = Math.round((item.amount - actualUsed) * 100.0) / 100.0
+
+        insertWasteLog(
+            WasteLogEntity(
+                itemName = item.name,
+                amount = actualUsed,
+                unit = item.unit,
+                actionType = "SAVED",
+                pointsEarned = 15
+            )
+        )
+
+        if (remaining > 0.001) {
+            updateFood(item.copy(amount = remaining))
+        } else {
+            deleteFood(item)
         }
     }
 

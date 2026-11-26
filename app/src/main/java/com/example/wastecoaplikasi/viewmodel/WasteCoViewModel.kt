@@ -148,25 +148,39 @@ class WasteCoViewModel(application: Application) : AndroidViewModel(application)
     fun cookRecipeAndDeductStock(recipe: RecipeEntity) {
         viewModelScope.launch {
             val ingredients = recipe.getIngredientsList()
-            val matched = foodList.value.filter { stock ->
-                ingredients.any { ing ->
+            val currentStock = foodList.value
+
+            for (ing in ingredients) {
+                val cleanName = ing.substringBefore("(").trim()
+                val matched = currentStock.find { stock ->
                     ing.contains(stock.name, ignoreCase = true) ||
-                            stock.name.contains(ing.substringBefore("(").trim(), ignoreCase = true)
+                            stock.name.contains(cleanName, ignoreCase = true)
                 }
-            }
-            if (matched.isNotEmpty()) {
-                dao.cookRecipeAndConsumeIngredients(matched)
+
+                if (matched != null) {
+                    val usedAmount = extractRecipeAmount(ing, matched.unit)
+                    dao.consumeIngredientPartially(matched, usedAmount)
+                }
             }
         }
     }
+    private fun extractRecipeAmount(ingredientText: String, stockUnit: String): Double {
+        val insideParens = Regex("""\(([^)]+)\)""").find(ingredientText)?.groupValues?.get(1)?.trim()
+            ?: return 1.0
 
-    // Overload lama agar kompatibel jika masih dipanggil dengan RecipeModel
-    fun cookRecipeAndDeductStock(recipe: RecipeModel) {
-        viewModelScope.launch {
-            val matched = foodList.value.filter { stock ->
-                recipe.ingredients.any { ing -> stock.name.equals(ing, ignoreCase = true) }
-            }
-            dao.cookRecipeAndConsumeIngredients(matched)
+        val match = Regex("""^(\d+(?:[.,]\d+)?)\s*(.*)$""").find(insideParens)
+            ?: return 1.0
+
+        val rawQty = match.groupValues[1].replace(",", ".").toDoubleOrNull() ?: 1.0
+        val recipeUnit = match.groupValues[2].trim().lowercase()
+        val fridgeUnit = stockUnit.trim().lowercase()
+
+        return when {
+            (recipeUnit == "gr" || recipeUnit == "g") && fridgeUnit == "kg" -> rawQty / 1000.0
+            recipeUnit == "kg" && (fridgeUnit == "gr" || fridgeUnit == "g") -> rawQty * 1000.0
+            recipeUnit == "ml" && (fridgeUnit == "l" || fridgeUnit == "liter") -> rawQty / 1000.0
+            (recipeUnit == "l" || recipeUnit == "liter") && fridgeUnit == "ml" -> rawQty * 1000.0
+            else -> rawQty
         }
     }
 
