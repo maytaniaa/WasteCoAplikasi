@@ -32,6 +32,7 @@ fun RecipeScreen(
     recipes: List<RecipeEntity>,
     isGeneratingAi: Boolean = false,
     aiPopupRecipe: RecipeEntity? = null,
+    aiErrorMessage: String? = null,
     onDismissAiPopup: () -> Unit = {},
     onGenerateAi: () -> Unit = {},
     onCookRecipe: (RecipeEntity) -> Unit = {}
@@ -123,6 +124,15 @@ fun RecipeScreen(
                                 fontWeight = FontWeight.SemiBold
                             )
                         }
+                    }
+                    aiErrorMessage?.let { msg ->
+                        Spacer(modifier = Modifier.height(8.dp))
+                        Text(
+                            text = msg,
+                            color = AlertRed,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.SemiBold
+                        )
                     }
                 }
             }

@@ -166,6 +166,7 @@ fun WasteCoApp(vm: WasteCoViewModel = viewModel()) {
                     recipes = allRecipes,
                     isGeneratingAi = vm.isGeneratingAi,
                     aiPopupRecipe = vm.aiPopupRecipe,
+                    aiErrorMessage = vm.aiErrorMessage,
                     onDismissAiPopup = { vm.dismissAiPopup() },
                     onGenerateAi = { vm.generateAiRecipes(foodList) },
                     onCookRecipe = { vm.cookRecipeAndDeductStock(it) }
