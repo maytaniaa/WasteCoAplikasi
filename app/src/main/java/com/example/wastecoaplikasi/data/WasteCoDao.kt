@@ -24,6 +24,9 @@ interface WasteCoDao {
     @Query("SELECT COUNT(*) FROM waste_logs WHERE actionType = 'SAVED'")
     fun observeSavedCount(): Flow<Int>
 
+    @Query("SELECT * FROM waste_logs WHERE actionType = 'COOKED_RECIPE' ORDER BY timestamp DESC")
+    fun observeCookedRecipeHistory(): Flow<List<WasteLogEntity>>
+
     // --- CREATE / UPDATE / DELETE ---
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertFood(item: FoodItemEntity)

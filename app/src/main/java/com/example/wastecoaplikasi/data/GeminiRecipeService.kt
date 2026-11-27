@@ -77,7 +77,7 @@ object GeminiRecipeService {
         }
 
     private fun requestRecipe(key: String, body: JSONObject): JSONObject {
-        val url = URL("https://generativelanguage.googleapis.com/v1beta/models/gemini-3.8-flash:generateContent")
+        val url = URL("https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent")
         val connection = url.openConnection() as HttpURLConnection
         try {
             connection.requestMethod = "POST"
@@ -87,7 +87,11 @@ object GeminiRecipeService {
             connection.connectTimeout = 12_000
             connection.readTimeout = 20_000
             connection.outputStream.use { it.write(body.toString().toByteArray(Charsets.UTF_8)) }
-            if (connection.responseCode !in 200..299) throw IOException("Gemini request failed")
+            val code = connection.responseCode
+            if (code !in 200..299) {
+                val errBody = connection.errorStream?.bufferedReader()?.use { it.readText() }.orEmpty()
+                throw IOException("Gemini request failed ($code): $errBody")
+            }
             return connection.inputStream.bufferedReader().use { JSONObject(it.readText()) }
         } finally {
             connection.disconnect()

@@ -12,13 +12,14 @@ import com.example.wastecoaplikasi.data.ExpiryStatus
 import com.example.wastecoaplikasi.data.FoodItemEntity
 import com.example.wastecoaplikasi.data.GeminiRecipeService
 import com.example.wastecoaplikasi.data.IngredientQuantity
-import com.example.wastecoaplikasi.data.convertStockAmount
-import com.example.wastecoaplikasi.data.passwordChangeError
 import com.example.wastecoaplikasi.data.RecipeEntity
 import com.example.wastecoaplikasi.data.ShoppingItemEntity
 import com.example.wastecoaplikasi.data.WasteCoDatabase
+import com.example.wastecoaplikasi.data.WasteLogEntity
 import com.example.wastecoaplikasi.data.activeRecipeStock
+import com.example.wastecoaplikasi.data.convertStockAmount
 import com.example.wastecoaplikasi.data.offlineRecipe
+import com.example.wastecoaplikasi.data.passwordChangeError
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.*
 import kotlinx.coroutines.launch
@@ -33,6 +34,16 @@ class WasteCoViewModel(application: Application) : AndroidViewModel(application)
     val shoppingList: StateFlow<List<ShoppingItemEntity>> = dao.observeShoppingList()
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
+    val totalPoints: StateFlow<Int> = dao.observeTotalPoints()
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), 120)
+
+    val savedCount: StateFlow<Int> = dao.observeSavedCount()
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), 8)
+
+    val cookedRecipeHistory: StateFlow<List<WasteLogEntity>> = dao.observeCookedRecipeHistory()
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    // Flow 10 Katalog Resep dari Room Database
     val allRecipes: StateFlow<List<RecipeEntity>> = dao.getAllRecipes()
         .onStart { dao.ensureRecipeCatalog(WasteCoDatabase.defaultRecipes()) }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
@@ -204,7 +215,6 @@ class WasteCoViewModel(application: Application) : AndroidViewModel(application)
             val compatibleAmount = convertStockAmount(addedAmount, addedUnit, currentInDb.unit) ?: return@launch
             val updatedItem = currentInDb.copy(
                 amount = currentInDb.amount + compatibleAmount,
-                // Utamakan tanggal kedaluwarsa yang lebih cepat agar status urgensi tetap aman
                 expirationDateMillis = minOf(currentInDb.expirationDateMillis, newExpiryMillis),
                 photoUri = newPhotoUri ?: currentInDb.photoUri
             )
@@ -212,7 +222,15 @@ class WasteCoViewModel(application: Application) : AndroidViewModel(application)
         }
     }
 
-    fun editFoodItem(item: FoodItemEntity, name: String, amount: Double, unit: String, category: String, expiry: Long, photoUri: String?) {
+    fun editFoodItem(
+        item: FoodItemEntity,
+        name: String,
+        amount: Double,
+        unit: String,
+        category: String,
+        expiry: Long,
+        photoUri: String?
+    ) {
         viewModelScope.launch {
             if (dao.editFood(item.id, item.amount, name, amount, unit, category, expiry, photoUri) == 0) {
                 Toast.makeText(getApplication(), "Stok berubah. Buka ulang item untuk mengedit.", Toast.LENGTH_LONG).show()
@@ -264,6 +282,18 @@ class WasteCoViewModel(application: Application) : AndroidViewModel(application)
             val used = database.withTransaction {
                 for (item in items) dao.addOrMergeShoppingItem(item)
                 dao.cookRecipeAndConsumeIngredients(ingredients)
+            }
+
+            if (used > 0) {
+                dao.insertWasteLog(
+                    WasteLogEntity(
+                        itemName = recipe.title,
+                        amount = used.toDouble(),
+                        unit = "bahan",
+                        actionType = "COOKED_RECIPE",
+                        pointsEarned = 0
+                    )
+                )
             }
 
             if (items.isNotEmpty()) {
@@ -323,6 +353,17 @@ class WasteCoViewModel(application: Application) : AndroidViewModel(application)
             }
 
             val used = dao.cookRecipeAndConsumeIngredients(ingredients)
+            if (used > 0) {
+                dao.insertWasteLog(
+                    WasteLogEntity(
+                        itemName = recipe.title,
+                        amount = used.toDouble(),
+                        unit = "bahan",
+                        actionType = "COOKED_RECIPE",
+                        pointsEarned = 0
+                    )
+                )
+            }
             if (used < ingredients.size && missingNames.isEmpty()) {
                 Toast.makeText(
                     getApplication(),

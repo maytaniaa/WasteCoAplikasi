@@ -9,8 +9,12 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.*
 import androidx.compose.material3.*
@@ -18,11 +22,16 @@ import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.work.ExistingPeriodicWorkPolicy
 import androidx.work.PeriodicWorkRequestBuilder
 import androidx.work.WorkManager
 import com.example.wastecoaplikasi.ui.AddItemScreen
+import com.example.wastecoaplikasi.ui.AlertRed
 import com.example.wastecoaplikasi.ui.AuthScreen
 import com.example.wastecoaplikasi.ui.CreamBg
 import com.example.wastecoaplikasi.ui.DashboardScreen
@@ -81,13 +90,21 @@ fun WasteCoApp(
     var recipeFocusIds by rememberSaveable { mutableStateOf<IntArray?>(null) }
     var showNotificationScreen by rememberSaveable { mutableStateOf(false) }
 
+    // State dialog akun (ikon kepala kanan atas)
+    var showAccountMenuDialog by remember { mutableStateOf(false) }
+    var showEditNameDialog by remember { mutableStateOf(false) }
+    var showChangePasswordDialog by remember { mutableStateOf(false) }
+    var showLogoutConfirmDialog by remember { mutableStateOf(false) }
+
     // Simpan ID resep yang di-dismiss & resep AI yang sudah dimasak lintas pergantian tab
     var dismissedRecipeIds by rememberSaveable { mutableStateOf<List<Int>>(emptyList()) }
     var cookedAiRecipeIds by rememberSaveable { mutableStateOf<List<Int>>(emptyList()) }
 
     val foodList by vm.foodList.collectAsState()
     val shoppingList by vm.shoppingList.collectAsState()
+    val totalPoints by vm.totalPoints.collectAsState()
     val allRecipes by vm.allRecipes.collectAsState()
+    val recipeHistory by vm.cookedRecipeHistory.collectAsState()
     val recommendedTriple by vm.dashboardRecommendedRecipe.collectAsState()
 
     val permissionLauncher = rememberLauncherForActivityResult(
@@ -134,9 +151,7 @@ fun WasteCoApp(
                     isAddingItem = false
                 },
                 onProfileClick = {
-                    currentTab = 4
-                    showNotificationScreen = false
-                    isAddingItem = false
+                    showAccountMenuDialog = true
                 }
             )
         },
@@ -179,7 +194,6 @@ fun WasteCoApp(
                         currentTab = 1
                     }
                 )
-                // Sambungkan foodList & aksi Merge ke stok yang ada pada AddItemScreen
                 isAddingItem -> AddItemScreen(
                     existingFoodList = foodList,
                     item = editingItem,
@@ -200,7 +214,6 @@ fun WasteCoApp(
                     recommendedTriple = recommendedTriple,
                     onNavigateToStock = { currentTab = 1 },
                     onNavigateToRecipe = { currentTab = 2 },
-                    // Otomatis masukkan bahan yang belum ada ke list belanjaan saat Cook dari Dashboard
                     onCookRecipe = { recipe ->
                         if (recipe.isAiGenerated && recipe.id !in cookedAiRecipeIds) {
                             cookedAiRecipeIds = cookedAiRecipeIds + recipe.id
@@ -267,18 +280,197 @@ fun WasteCoApp(
                 }
                 currentTab == 4 -> ProfileScreen(
                     userName = vm.userName,
-                    userEmail = vm.userEmail,
-                    onUpdateName = { vm.updateUserName(it) },
-                    onChangePassword = { oldPass, newPass, onResult ->
-                        vm.changePassword(oldPass, newPass, onResult)
-                    },
-                    onLogout = {
-                        vm.isLoggedIn = false
-                        vm.userEmail = ""
-                        currentTab = 0
-                    }
+                    ecoPoints = totalPoints,
+                    recipeHistory = recipeHistory
                 )
             }
         }
+    }
+
+    // 1. Dialog Pilihan Menu Akun (Ikon Kepala Kanan Atas)
+    if (showAccountMenuDialog) {
+        AlertDialog(
+            onDismissRequest = { showAccountMenuDialog = false },
+            containerColor = Color.White,
+            shape = RoundedCornerShape(20.dp),
+            title = { Text("Account Settings", fontWeight = FontWeight.Bold) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedButton(
+                        onClick = {
+                            showAccountMenuDialog = false
+                            showEditNameDialog = true
+                        },
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(50)
+                    ) {
+                        Text("Edit Profile Name", color = ForestGreen, fontWeight = FontWeight.SemiBold)
+                    }
+                    OutlinedButton(
+                        onClick = {
+                            showAccountMenuDialog = false
+                            showChangePasswordDialog = true
+                        },
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(50)
+                    ) {
+                        Text("Change Password", color = ForestGreen, fontWeight = FontWeight.SemiBold)
+                    }
+                    Button(
+                        onClick = {
+                            showAccountMenuDialog = false
+                            showLogoutConfirmDialog = true
+                        },
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(50),
+                        colors = ButtonDefaults.buttonColors(containerColor = AlertRed)
+                    ) {
+                        Text("Log Out", color = Color.White, fontWeight = FontWeight.SemiBold)
+                    }
+                }
+            },
+            confirmButton = {},
+            dismissButton = {
+                TextButton(onClick = { showAccountMenuDialog = false }) {
+                    Text("Close", color = Color.Gray)
+                }
+            }
+        )
+    }
+
+    // 2. Dialog Ubah Nama Profil
+    if (showEditNameDialog) {
+        var nameInput by remember { mutableStateOf(vm.userName) }
+        AlertDialog(
+            onDismissRequest = { showEditNameDialog = false },
+            containerColor = Color.White,
+            title = { Text("Edit Profile Name", fontWeight = FontWeight.Bold) },
+            text = {
+                OutlinedTextField(
+                    value = nameInput,
+                    onValueChange = { nameInput = it },
+                    label = { Text("Display Name") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        vm.updateUserName(nameInput)
+                        showEditNameDialog = false
+                    },
+                    colors = ButtonDefaults.buttonColors(containerColor = ForestGreen)
+                ) {
+                    Text("Save", color = Color.White)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showEditNameDialog = false }) {
+                    Text("Cancel", color = Color.Gray)
+                }
+            }
+        )
+    }
+
+    // 3. Dialog Ubah Password
+    if (showChangePasswordDialog) {
+        var oldPass by remember { mutableStateOf("") }
+        var newPass by remember { mutableStateOf("") }
+        var confirmPass by remember { mutableStateOf("") }
+        var feedback by remember { mutableStateOf<Pair<Boolean, String>?>(null) }
+
+        AlertDialog(
+            onDismissRequest = { showChangePasswordDialog = false },
+            containerColor = Color.White,
+            title = { Text("Change Password", fontWeight = FontWeight.Bold) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedTextField(
+                        value = oldPass,
+                        onValueChange = { oldPass = it },
+                        label = { Text("Current Password") },
+                        visualTransformation = PasswordVisualTransformation(),
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    OutlinedTextField(
+                        value = newPass,
+                        onValueChange = { newPass = it },
+                        label = { Text("New Password") },
+                        visualTransformation = PasswordVisualTransformation(),
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    OutlinedTextField(
+                        value = confirmPass,
+                        onValueChange = { confirmPass = it },
+                        label = { Text("Confirm New Password") },
+                        visualTransformation = PasswordVisualTransformation(),
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    feedback?.let { (ok, msg) ->
+                        Text(
+                            text = msg,
+                            color = if (ok) ForestGreen else AlertRed,
+                            fontSize = 12.sp
+                        )
+                    }
+                }
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        if (newPass != confirmPass) {
+                            feedback = false to "Konfirmasi password baru tidak cocok."
+                        } else {
+                            vm.changePassword(oldPass, newPass) { success, msg ->
+                                feedback = success to msg
+                                if (success) showChangePasswordDialog = false
+                            }
+                        }
+                    },
+                    colors = ButtonDefaults.buttonColors(containerColor = ForestGreen)
+                ) {
+                    Text("Update", color = Color.White)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showChangePasswordDialog = false }) {
+                    Text("Cancel", color = Color.Gray)
+                }
+            }
+        )
+    }
+
+    // 4. Dialog Konfirmasi Log Out
+    if (showLogoutConfirmDialog) {
+        AlertDialog(
+            onDismissRequest = { showLogoutConfirmDialog = false },
+            containerColor = Color.White,
+            shape = RoundedCornerShape(20.dp),
+            title = { Text("Confirm Log Out", fontWeight = FontWeight.Bold) },
+            text = { Text("Are you sure you want to log out from your WasteCo account?") },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        showLogoutConfirmDialog = false
+                        vm.isLoggedIn = false
+                        vm.userEmail = ""
+                        currentTab = 0
+                    },
+                    colors = ButtonDefaults.buttonColors(containerColor = AlertRed),
+                    shape = RoundedCornerShape(50)
+                ) {
+                    Text("Yes, Log Out", color = Color.White, fontWeight = FontWeight.SemiBold)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showLogoutConfirmDialog = false }) {
+                    Text("Cancel", color = Color.Gray)
+                }
+            }
+        )
     }
 }
