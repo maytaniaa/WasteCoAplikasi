@@ -4,6 +4,8 @@ import androidx.room.*
 import kotlinx.coroutines.flow.Flow
 import java.util.concurrent.TimeUnit
 
+private fun String.normalizedShoppingName() = trim().lowercase().replace(Regex("\\s+"), " ")
+
 @Dao
 interface WasteCoDao {
     // --- READ ---
@@ -12,6 +14,9 @@ interface WasteCoDao {
 
     @Query("SELECT * FROM shopping_items ORDER BY isPurchased ASC, id DESC")
     fun observeShoppingList(): Flow<List<ShoppingItemEntity>>
+
+    @Query("SELECT * FROM shopping_items WHERE isPurchased = 0 ORDER BY id DESC")
+    suspend fun getPendingShoppingItems(): List<ShoppingItemEntity>
 
     @Query("SELECT COALESCE(SUM(pointsEarned), 0) FROM waste_logs")
     fun observeTotalPoints(): Flow<Int>
@@ -57,6 +62,26 @@ interface WasteCoDao {
 
     @Update
     suspend fun updateShoppingItem(item: ShoppingItemEntity)
+
+    @Transaction
+    suspend fun addOrMergeShoppingItem(item: ShoppingItemEntity) {
+        val normalizedName = item.name.normalizedShoppingName()
+        if (normalizedName.isBlank() || !item.amount.isFinite() || item.amount <= 0.0) return
+
+        for (existing in getPendingShoppingItems()) {
+            if (existing.name.normalizedShoppingName() != normalizedName) continue
+            if (item.unitPrice != null &&
+                (item.unitPrice != existing.unitPrice || !item.unit.trim().equals(existing.unit.trim(), ignoreCase = true))
+            ) continue
+            val addedAmount = convertStockAmount(item.amount, item.unit, existing.unit) ?: continue
+            val total = existing.amount + addedAmount
+            if (!total.isFinite()) continue
+            updateShoppingItem(existing.copy(amount = total))
+            return
+        }
+
+        insertShoppingItem(item)
+    }
 
     @Delete
     suspend fun deleteShoppingItem(item: ShoppingItemEntity)

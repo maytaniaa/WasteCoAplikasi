@@ -53,6 +53,25 @@ class WasteCoRegressionTest {
     }
 
     @Test
+    fun shoppingMergePreservesUnitsPricesAndPurchasedRows() = runBlocking {
+        val item = ShoppingItemEntity(name = "Chicken Breast", amount = 1.0, unit = "kg", unitPrice = 20_000)
+        dao.insertShoppingItem(item.copy(isPurchased = true))
+        dao.addOrMergeShoppingItem(item)
+        dao.addOrMergeShoppingItem(item.copy(name = " chicken   breast ", amount = 500.0, unit = "g", unitPrice = null))
+        dao.addOrMergeShoppingItem(item.copy(unitPrice = 25_000))
+        dao.addOrMergeShoppingItem(item.copy(unit = "pcs", unitPrice = null))
+
+        val entries = dao.observeShoppingList().first()
+        assertEquals(4, entries.size)
+        assertEquals(1.0, entries.single { it.isPurchased }.amount, 0.0)
+        val merged = entries.single { !it.isPurchased && it.unitPrice == 20_000L }
+        assertEquals(1.5, merged.amount, 0.0)
+        assertEquals("kg", merged.unit)
+        assertEquals(1.0, entries.single { it.unitPrice == 25_000L }.amount, 0.0)
+        assertEquals(1.0, entries.single { it.unit == "pcs" }.amount, 0.0)
+    }
+
+    @Test
     fun cookDeductsMeasuredAmountsAndKeepsIncompatibleStock() = runBlocking {
         seed("Potatoes", 2.0, "kg")
         seed("Chicken Breast", 0.5, "kg")

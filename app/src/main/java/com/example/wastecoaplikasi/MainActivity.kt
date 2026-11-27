@@ -228,7 +228,12 @@ fun WasteCoApp(
                         val candidates = focusedStock.ifEmpty { foodList }
                         vm.generateAiRecipes(candidates)
                     },
-                    onCookRecipe = { recipe -> vm.cookRecipeAndAddMissingToShopping(recipe, foodList) },
+                    onCookRecipeWithSelection = { recipe, selectedMissing ->
+                        vm.cookRecipeWithSelectedMissingToShopping(recipe, selectedMissing)
+                    },
+                    onAddSelectedToShoppingOnly = { selectedMissing ->
+                        vm.addSelectedIngredientsToShoppingOnly(selectedMissing)
+                    },
                     externalDismissedRecipeIds = dismissedRecipeIds,
                     externalCookedAiRecipeIds = cookedAiRecipeIds,
                     onDismissRecipeId = { id ->

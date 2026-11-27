@@ -30,16 +30,20 @@ import com.example.wastecoaplikasi.data.RecipeEntity
 import com.example.wastecoaplikasi.data.normalizedTitleKey
 import com.example.wastecoaplikasi.data.recipeInspiration
 
-// Helper hitung jumlah bahan resep yang tersedia di stok
+// Helper hitung jumlah bahan resep yang tersedia di stok aktif
 private fun countAvailableIngredients(
     recipe: RecipeEntity,
     foodList: List<FoodItemEntity>
 ): Int {
+    val now = System.currentTimeMillis()
     return recipe.getIngredientsList().count { ing ->
         val cleanIngredient = ing.substringBefore("(").trim()
         foodList.any { fridge ->
-            ing.contains(fridge.name, ignoreCase = true) ||
-                    fridge.name.contains(cleanIngredient, ignoreCase = true)
+            fridge.amount > 0.0 &&
+                    fridge.expirationDateMillis >= now && (
+                    ing.contains(fridge.name, ignoreCase = true) ||
+                            fridge.name.contains(cleanIngredient, ignoreCase = true)
+                    )
         }
     }
 }
@@ -55,6 +59,10 @@ fun RecipeScreen(
     onDismissAiPopup: () -> Unit = {},
     onGenerateAi: () -> Unit = {},
     onCookRecipe: (RecipeEntity) -> Unit = {},
+    onCookRecipeWithSelection: (RecipeEntity, List<String>) -> Unit = { recipe, _ ->
+        onCookRecipe(recipe)
+    },
+    onAddSelectedToShoppingOnly: (List<String>) -> Unit = {},
     externalDismissedRecipeIds: List<Int>? = null,
     externalCookedAiRecipeIds: List<Int>? = null,
     onDismissRecipeId: ((Int) -> Unit)? = null,
@@ -64,7 +72,6 @@ fun RecipeScreen(
     var selectedRecipe by remember { mutableStateOf<RecipeEntity?>(null) }
     var showSeeMoreRecommended by remember { mutableStateOf(false) }
 
-    // Deteksi duplikat resep AI hanya saat jumlah resep AI bertambah dengan judul yang sudah ada
     var duplicateNotice by remember { mutableStateOf<String?>(null) }
     var prevAiCount by remember { mutableIntStateOf(-1) }
 
@@ -81,7 +88,6 @@ fun RecipeScreen(
         prevAiCount = aiRecipes.size
     }
 
-    // State untuk dismiss rekomendasi & perpindahan resep AI setelah dimasak
     val localDismissedIds = remember { mutableStateListOf<Int>() }
     val localCookedAiIds = remember { mutableStateListOf<Int>() }
 
@@ -112,7 +118,6 @@ fun RecipeScreen(
         }
     }
 
-    // 1. Resep AI yang belum dimasak -> tampil di Recommended Recipe (unik berdasarkan judul)
     val activeAiRecipes = remember(recipes, cookedAiRecipeIds) {
         recipes
             .filter { it.isAiGenerated && it.id !in cookedAiRecipeIds }
@@ -123,7 +128,6 @@ fun RecipeScreen(
         activeAiRecipes.map { it.normalizedTitleKey() }.toSet()
     }
 
-    // 2. Resep database murni berdasarkan bahan yang ada di stok (bisa di-dismiss & tidak menumpuk judul AI aktif)
     val stockMatchedDbRecipes = remember(recipes, foodList, dismissedRecipeIds, activeAiTitleKeys) {
         recipes
             .filter { !it.isAiGenerated && it.id !in dismissedRecipeIds }
@@ -135,12 +139,10 @@ fun RecipeScreen(
             .map { (recipe, _) -> recipe }
     }
 
-    // Gabungan Recommended Recipe (AI aktif unik + resep database yang cocok stok)
     val recommendedRecipes = remember(activeAiRecipes, stockMatchedDbRecipes) {
         (activeAiRecipes + stockMatchedDbRecipes).distinctBy { it.normalizedTitleKey() }
     }
 
-    // Batasi tampilan utama Recommended Recipe maksimal 2 item
     val displayedRecommendedRecipes = remember(recommendedRecipes) {
         recommendedRecipes.take(2)
     }
@@ -149,7 +151,6 @@ fun RecipeScreen(
         recipeInspiration(recipes, displayedRecommendedRecipes, cookedAiRecipeIds)
     }
 
-    // Tampilkan halaman khusus See More Recommended Recipes saat diklik
     if (showSeeMoreRecommended) {
         SeeMoreRecommendedRecipesScreen(
             foodList = foodList,
@@ -179,7 +180,6 @@ fun RecipeScreen(
                 }
                 Spacer(modifier = Modifier.height(12.dp))
 
-                // Banner AI Recommendation sesuai Figma
                 Card(
                     modifier = Modifier.fillMaxWidth(),
                     shape = RoundedCornerShape(20.dp),
@@ -273,7 +273,6 @@ fun RecipeScreen(
 
                 Spacer(modifier = Modifier.height(18.dp))
 
-                // Header Recipe Recommendation dengan tombol See More
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
@@ -313,7 +312,6 @@ fun RecipeScreen(
                     }
                 }
 
-                // Pesan fallback jika belum ada resep yang cocok dengan stok
                 if (recommendedRecipes.isEmpty()) {
                     Spacer(modifier = Modifier.height(8.dp))
                     Card(
@@ -345,7 +343,6 @@ fun RecipeScreen(
                 }
             }
 
-            // Tampilkan maksimal 2 kartu di bagian utama Recommended Recipe
             items(
                 displayedRecommendedRecipes,
                 key = { "rec_${it.normalizedTitleKey()}_${it.id}" }
@@ -363,7 +360,6 @@ fun RecipeScreen(
                 )
             }
 
-            // Bagian Recipe Inspiration di bawah (tidak difilter berdasarkan stok)
             item {
                 Spacer(modifier = Modifier.height(12.dp))
                 Text(
@@ -400,9 +396,13 @@ fun RecipeScreen(
             recipe = aiRecipe,
             foodList = foodList,
             onDismiss = onDismissAiPopup,
-            onCookRecipe = {
+            onAddToShoppingOnly = { selectedMissing ->
+                onAddSelectedToShoppingOnly(selectedMissing)
+                onDismissAiPopup()
+            },
+            onCookRecipe = { selectedMissing ->
                 handleMarkAiCooked(aiRecipe)
-                onCookRecipe(aiRecipe)
+                onCookRecipeWithSelection(aiRecipe, selectedMissing)
                 onDismissAiPopup()
             }
         )
@@ -414,16 +414,19 @@ fun RecipeScreen(
             recipe = recipe,
             foodList = foodList,
             onDismiss = { selectedRecipe = null },
-            onCookRecipe = {
+            onAddToShoppingOnly = { selectedMissing ->
+                onAddSelectedToShoppingOnly(selectedMissing)
+                selectedRecipe = null
+            },
+            onCookRecipe = { selectedMissing ->
                 handleMarkAiCooked(recipe)
-                onCookRecipe(recipe)
+                onCookRecipeWithSelection(recipe, selectedMissing)
                 selectedRecipe = null
             }
         )
     }
 }
 
-// Halaman See More Recommended Recipes
 @Composable
 private fun SeeMoreRecommendedRecipesScreen(
     foodList: List<FoodItemEntity>,
@@ -485,7 +488,6 @@ private fun SeeMoreRecommendedRecipesScreen(
     }
 }
 
-// Kartu resep terpisah dengan dukungan tombol dismiss
 @Composable
 private fun RecipeRecommendationCard(
     recipe: RecipeEntity,
@@ -508,7 +510,6 @@ private fun RecipeRecommendationCard(
                 .fillMaxWidth()
                 .padding(14.dp)
         ) {
-            // Baris atas kartu: Kategori di kiri, Badge "AI Based" & tombol Dismiss di kanan
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -617,21 +618,33 @@ private fun RecipeDetailPopupDialog(
     recipe: RecipeEntity,
     foodList: List<FoodItemEntity>,
     onDismiss: () -> Unit,
-    onCookRecipe: () -> Unit
+    onAddToShoppingOnly: (List<String>) -> Unit,
+    onCookRecipe: (List<String>) -> Unit
 ) {
     val ingredients = recipe.getIngredientsList()
     val steps = recipe.getStepsList()
 
-    // Hitung bahan yang belum ada di stok untuk ditampilkan di pop-up
+    val now = System.currentTimeMillis()
     val missingIngredients = remember(ingredients, foodList) {
         ingredients.filter { ing ->
             val cleanName = ing.substringBefore("(").trim()
             foodList.none { fridge ->
-                ing.contains(fridge.name, ignoreCase = true) ||
-                        fridge.name.contains(cleanName, ignoreCase = true)
+                fridge.amount > 0.0 &&
+                        fridge.expirationDateMillis >= now && (
+                        ing.contains(fridge.name, ignoreCase = true) ||
+                                fridge.name.contains(cleanName, ignoreCase = true)
+                        )
             }
         }
     }
+
+    val selectedMissingState = remember(recipe.id, missingIngredients) {
+        mutableStateMapOf<String, Boolean>().apply {
+            missingIngredients.forEach { put(it, false) }
+        }
+    }
+
+    val checkedMissingIngredients = missingIngredients.filter { selectedMissingState[it] == true }
 
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -681,7 +694,6 @@ private fun RecipeDetailPopupDialog(
                     .heightIn(max = 360.dp)
                     .verticalScroll(rememberScrollState())
             ) {
-                // Tampilkan bahan yang tidak punya & akan masuk ke Shopping List saat Cook
                 if (missingIngredients.isNotEmpty()) {
                     Card(
                         modifier = Modifier.fillMaxWidth(),
@@ -690,17 +702,61 @@ private fun RecipeDetailPopupDialog(
                     ) {
                         Column(modifier = Modifier.padding(10.dp)) {
                             Text(
-                                text = "Missing Ingredients (Added to Shopping List on Cook):",
+                                text = "Missing ingredients — add to Shopping List?",
                                 fontSize = 11.sp,
                                 fontWeight = FontWeight.Bold,
-                                color = AlertRed
-                            )
-                            Spacer(modifier = Modifier.height(4.dp))
-                            Text(
-                                text = missingIngredients.joinToString(", "),
-                                fontSize = 11.sp,
                                 color = DarkText
                             )
+                            Text(
+                                text = "Select items to add to list without cooking, or cook directly.",
+                                fontSize = 10.sp,
+                                color = Color.Gray
+                            )
+                            Spacer(modifier = Modifier.height(6.dp))
+                            missingIngredients.forEach { ing ->
+                                val isChecked = selectedMissingState[ing] == true
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clip(RoundedCornerShape(8.dp))
+                                        .clickable { selectedMissingState[ing] = !isChecked }
+                                        .padding(vertical = 2.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Checkbox(
+                                        checked = isChecked,
+                                        onCheckedChange = { checked ->
+                                            selectedMissingState[ing] = checked
+                                        },
+                                        modifier = Modifier.size(28.dp),
+                                        colors = CheckboxDefaults.colors(checkedColor = ForestGreen)
+                                    )
+                                    Spacer(modifier = Modifier.width(6.dp))
+                                    Text(
+                                        text = ing,
+                                        fontSize = 11.sp,
+                                        color = DarkText,
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                }
+                            }
+
+                            // Tombol khusus Add to List tanpa motong stok kulkas
+                            if (checkedMissingIngredients.isNotEmpty()) {
+                                Spacer(modifier = Modifier.height(6.dp))
+                                OutlinedButton(
+                                    onClick = { onAddToShoppingOnly(checkedMissingIngredients) },
+                                    modifier = Modifier.fillMaxWidth(),
+                                    shape = RoundedCornerShape(50)
+                                ) {
+                                    Text(
+                                        text = "Add ${checkedMissingIngredients.size} to List (No Stock Cut)",
+                                        fontSize = 11.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = ForestGreen
+                                    )
+                                }
+                            }
                         }
                     }
                     Spacer(modifier = Modifier.height(10.dp))
@@ -773,11 +829,16 @@ private fun RecipeDetailPopupDialog(
         },
         confirmButton = {
             Button(
-                onClick = onCookRecipe,
+                onClick = { onCookRecipe(checkedMissingIngredients) },
                 colors = ButtonDefaults.buttonColors(containerColor = ForestGreen),
                 shape = RoundedCornerShape(50)
             ) {
-                Text("Cook & Use Stock", color = Color.White, fontWeight = FontWeight.SemiBold)
+                val label = if (checkedMissingIngredients.isNotEmpty()) {
+                    "Cook & Add (${checkedMissingIngredients.size})"
+                } else {
+                    "Cook & Use Stock"
+                }
+                Text(label, color = Color.White, fontWeight = FontWeight.SemiBold, fontSize = 12.sp)
             }
         },
         dismissButton = {
