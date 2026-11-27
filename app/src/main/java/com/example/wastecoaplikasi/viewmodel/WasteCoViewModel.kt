@@ -112,22 +112,24 @@ class WasteCoViewModel(application: Application) : AndroidViewModel(application)
         aiPopupRecipe = null
         viewModelScope.launch {
             try {
-                val generated = GeminiRecipeService.generateRecipeFromStock(stock).getOrNull()
+                val result = GeminiRecipeService.generateRecipeFromStock(stock)
+                val generated = result.getOrNull()
                 if (generated != null) {
                     aiPopupRecipe = generated.copy(id = dao.insertSingleRecipe(generated).toInt())
                 } else {
+                    val reason = result.exceptionOrNull()?.message ?: "Unknown error"
                     val fallback = offlineRecipe(allRecipes.value, stock)
                     aiPopupRecipe = fallback
                     aiErrorMessage = if (fallback != null) {
-                        "Gemini sedang tidak tersedia. Menampilkan resep dari katalog offline."
+                        "Gemini gagal ($reason). Menampilkan resep dari katalog offline."
                     } else {
-                        "Gemini sedang tidak tersedia. Coba lagi atau buka katalog resep."
+                        "Gemini gagal ($reason). Coba lagi atau buka katalog resep."
                     }
                 }
             } catch (error: CancellationException) {
                 throw error
-            } catch (_: Exception) {
-                aiErrorMessage = "Resep tidak dapat disimpan. Silakan coba lagi."
+            } catch (error: Exception) {
+                aiErrorMessage = "Resep tidak dapat disimpan (${error.message}). Silakan coba lagi."
             } finally {
                 isGeneratingAi = false
             }
