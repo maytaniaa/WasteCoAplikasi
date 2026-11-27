@@ -22,7 +22,6 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.work.ExistingPeriodicWorkPolicy
 import androidx.work.PeriodicWorkRequestBuilder
 import androidx.work.WorkManager
-import com.example.wastecoaplikasi.data.FoodItemEntity
 import com.example.wastecoaplikasi.ui.AddItemScreen
 import com.example.wastecoaplikasi.ui.AuthScreen
 import com.example.wastecoaplikasi.ui.CreamBg
@@ -75,10 +74,10 @@ fun WasteCoApp(
     reminderIds: IntArray? = null,
     onReminderOpened: () -> Unit = {}
 ) {
-    var showSplash by remember { mutableStateOf(true) }
+    var showSplash by rememberSaveable { mutableStateOf(true) }
     var currentTab by rememberSaveable { mutableIntStateOf(0) } // 0:Home, 1:Fridge, 2:Recipe, 3:Shopping, 4:Profile
-    var isAddingItem by remember { mutableStateOf(false) }
-    var editingItem by remember { mutableStateOf<FoodItemEntity?>(null) }
+    var isAddingItem by vm::stockEditorOpen
+    var editingItem by vm::stockBeingEdited
     var recipeFocusIds by rememberSaveable { mutableStateOf<IntArray?>(null) }
     var showNotificationScreen by rememberSaveable { mutableStateOf(false) }
 

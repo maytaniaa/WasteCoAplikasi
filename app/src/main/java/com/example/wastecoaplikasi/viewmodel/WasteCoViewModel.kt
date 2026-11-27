@@ -40,6 +40,8 @@ class WasteCoViewModel(application: Application) : AndroidViewModel(application)
     var userName by mutableStateOf("Qwerty")
     var isLoggedIn by mutableStateOf(false)
     var userEmail by mutableStateOf("")
+    var stockEditorOpen by mutableStateOf(false)
+    var stockBeingEdited by mutableStateOf<FoodItemEntity?>(null)
 
     fun updateUserName(newName: String) {
         val trimmed = newName.trim()

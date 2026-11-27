@@ -1,7 +1,5 @@
 package com.example.wastecoaplikasi.ui
 
-import android.graphics.BitmapFactory
-import android.net.Uri
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -21,12 +19,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.StrokeCap
-import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -426,22 +421,6 @@ private fun MustBeUsedImmediatelySection(
     }
 }
 
-// Helper memuat bitmap dari photoUri
-@Composable
-private fun rememberUrgentItemBitmap(photoUri: String?): ImageBitmap? {
-    val context = LocalContext.current
-    return remember(photoUri) {
-        photoUri?.let { uriString ->
-            runCatching {
-                val uri = Uri.parse(uriString)
-                context.contentResolver.openInputStream(uri)?.use { stream ->
-                    BitmapFactory.decodeStream(stream)?.asImageBitmap()
-                }
-            }.getOrNull()
-        }
-    }
-}
-
 // Tampilkan item.name, item.getRemainingDays(), dan foto jika ada
 @Composable
 private fun UrgentFoodCard(
@@ -457,7 +436,7 @@ private fun UrgentFoodCard(
         else -> "$daysLeft Days"
     }
     // Ambil bitmap foto item
-    val photoBitmap = rememberUrgentItemBitmap(item.photoUri)
+    val photoBitmap = rememberStockItemBitmap(item.photoUri)
 
     Column(
         modifier = modifier

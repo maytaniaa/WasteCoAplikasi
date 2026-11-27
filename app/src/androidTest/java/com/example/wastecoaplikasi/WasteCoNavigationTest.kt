@@ -1,5 +1,6 @@
 package com.example.wastecoaplikasi
 
+import android.view.WindowManager
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.hasScrollAction
 import androidx.compose.ui.test.hasText
@@ -29,6 +30,7 @@ class WasteCoNavigationTest {
     @Before
     fun signInTestSession() {
         compose.runOnUiThread {
+            compose.activity.window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
             viewModel = ViewModelProvider(compose.activity)[WasteCoViewModel::class.java].apply {
                 userName = "WasteCo Test"
                 userEmail = "wasteco-test@example.com"

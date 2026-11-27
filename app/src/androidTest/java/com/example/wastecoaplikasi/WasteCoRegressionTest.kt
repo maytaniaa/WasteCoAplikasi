@@ -14,6 +14,7 @@ import org.junit.Assert.*
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
+import java.util.UUID
 
 @RunWith(AndroidJUnit4::class)
 class WasteCoRegressionTest {
@@ -50,6 +51,66 @@ class WasteCoRegressionTest {
         assertTrue(dao.setPurchaseAndSyncToFridge(1, true))
         val batches = dao.observeAllFood().first()
         assertEquals(setOf(500.0 to "gr", 1.0 to "kg"), batches.map { it.amount to it.unit }.toSet())
+    }
+
+    @Test
+    fun editRefusesStaleAmountAndResolutionRecordsSavedVersusWasted() = runBlocking {
+        seed("Radish", 2.0, "pcs")
+        seed("Lime", 3.0, "pcs")
+        val initial = dao.observeAllFood().first().associateBy { it.name }
+        val radish = initial.getValue("Radish")
+        val lime = initial.getValue("Lime")
+        assertEquals(1, dao.editFood(radish.id, 2.0, "Radish", 1.0, "pcs", radish.category, radish.expirationDateMillis, null))
+        assertEquals(0, dao.editFood(radish.id, 2.0, "Radish", 9.0, "pcs", radish.category, radish.expirationDateMillis, null))
+        assertEquals(1.0, dao.getFood(radish.id)!!.amount, 0.0)
+        dao.resolveFoodItem(radish, isSaved = true)
+        dao.resolveFoodItem(lime, isSaved = false)
+        dao.resolveFoodItem(radish, isSaved = true)
+        assertTrue(dao.observeAllFood().first().isEmpty())
+        assertEquals(1, dao.observeSavedCount().first())
+        assertEquals(15, dao.observeTotalPoints().first())
+    }
+
+    @Test
+    fun migrationFromSimulatedVersionThreePreservesStockAndShopping() = runBlocking {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val name = "audit-migration-${UUID.randomUUID()}"
+        try {
+            val legacy = Room.databaseBuilder(context, WasteCoDatabase::class.java, name).build()
+            try {
+                val legacyDao = legacy.wasteCoDao()
+                legacyDao.insertFood(FoodItemEntity(
+                    name = "Apple", amount = 2.0, unit = "pcs", category = "Test",
+                    expirationDateMillis = System.currentTimeMillis() + 86_400_000
+                ))
+                legacyDao.insertShoppingItem(ShoppingItemEntity(name = "Rice", amount = 0.5, unit = "kg"))
+                legacy.openHelper.writableDatabase.apply {
+                    execSQL("ALTER TABLE food_items DROP COLUMN shoppingItemId")
+                    execSQL("ALTER TABLE food_items DROP COLUMN photoUri")
+                    execSQL("ALTER TABLE shopping_items DROP COLUMN unitPrice")
+                    version = 3
+                }
+            } finally {
+                legacy.close()
+            }
+            val migrated = Room.databaseBuilder(context, WasteCoDatabase::class.java, name)
+                .addMigrations(WasteCoDatabase.migration3To4, WasteCoDatabase.migration4To5, WasteCoDatabase.migration5To6)
+                .build()
+            try {
+                    val stock = migrated.wasteCoDao().observeAllFood().first().single()
+                    val shopping = migrated.wasteCoDao().observeShoppingList().first().single()
+                    assertEquals("Apple", stock.name)
+                    assertNull(stock.shoppingItemId)
+                    assertNull(stock.photoUri)
+                    assertEquals("Rice", shopping.name)
+                    assertEquals(0.5, shopping.amount, 0.0)
+                    assertNull(shopping.unitPrice)
+            } finally {
+                migrated.close()
+                }
+        } finally {
+            context.deleteDatabase(name)
+        }
     }
 
     @Test

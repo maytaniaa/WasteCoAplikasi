@@ -2,9 +2,10 @@ package com.example.wastecoaplikasi.ui
 
 import android.app.DatePickerDialog
 import android.widget.Toast
-import android.graphics.BitmapFactory
+import android.content.ActivityNotFoundException
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.compose.BackHandler
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Image
@@ -15,8 +16,6 @@ import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
-import androidx.core.content.FileProvider
-import java.io.File
 import androidx.compose.foundation.background
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.foundation.border
@@ -41,6 +40,13 @@ import com.example.wastecoaplikasi.data.ExpiryStatus
 import com.example.wastecoaplikasi.data.FoodItemEntity
 import com.example.wastecoaplikasi.data.formatStockAmount
 import com.example.wastecoaplikasi.data.convertStockAmount
+import com.example.wastecoaplikasi.data.createStockCameraPhoto
+import com.example.wastecoaplikasi.data.discardStockCameraPhoto
+import com.example.wastecoaplikasi.data.persistStockPhoto
+import com.example.wastecoaplikasi.data.readStockPhoto
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.text.DateFormat
 import java.util.Calendar
 import java.util.Date
@@ -74,18 +80,15 @@ private fun findSimilarExistingFood(
 
 // Helper membaca photoUri menjadi ImageBitmap
 @Composable
-private fun rememberStockItemBitmap(photoUri: String?): ImageBitmap? {
+internal fun rememberStockItemBitmap(photoUri: String?): ImageBitmap? {
     val context = LocalContext.current
-    return remember(photoUri) {
-        photoUri?.let { uriString ->
-            runCatching {
-                val uri = Uri.parse(uriString)
-                context.contentResolver.openInputStream(uri)?.use { stream ->
-                    BitmapFactory.decodeStream(stream)?.asImageBitmap()
-                }
-            }.getOrNull()
+    val bitmap by produceState<ImageBitmap?>(null, photoUri, context) {
+        value = null
+        if (photoUri != null) {
+            value = withContext(Dispatchers.IO) { readStockPhoto(context, Uri.parse(photoUri))?.asImageBitmap() }
         }
     }
+    return bitmap
 }
 
 @Composable
@@ -256,50 +259,63 @@ fun AddItemScreen(
     }
     var category by rememberSaveable(item?.id) { mutableStateOf(item?.category ?: "Vegetables") }
     var similarExistingItem by remember { mutableStateOf<FoodItemEntity?>(null) }
-    var pendingSavedPhotoUri by remember { mutableStateOf<String?>(null) }
 
     val context = LocalContext.current
+    val scope = rememberCoroutineScope()
     val quantity = amount.trim().replace(',', '.').toDoubleOrNull()
     val valid = name.isNotBlank() && unit.isNotBlank() && category.isNotBlank() &&
         quantity != null && quantity.isFinite() && quantity > 0
 
-    var selectedImageUri by remember { mutableStateOf<Uri?>(null) }
+    var selectedImageUri by rememberSaveable(item?.id) { mutableStateOf<Uri?>(null) }
+    var savingPhoto by remember { mutableStateOf(false) }
 
     // State dialog pilihan sumber foto & URI kamera sementara
     var showPhotoSourceDialog by remember { mutableStateOf(false) }
-    var pendingCameraUri by remember { mutableStateOf<Uri?>(null) }
-    var pendingCameraFile by remember { mutableStateOf<File?>(null) }
+    var pendingCameraUri by rememberSaveable(item?.id) { mutableStateOf<Uri?>(null) }
 
-    fun createCameraPhotoUri(): Pair<File, Uri> {
-        val dir = File(context.cacheDir, "camera_photos").apply { mkdirs() }
-        val file = File(dir, "food_${System.currentTimeMillis()}.jpg")
-        val uri = FileProvider.getUriForFile(
-            context,
-            "${context.packageName}.fileprovider",
-            file
-        )
-        return file to uri
+    fun closeEditor() {
+        if (savingPhoto) return
+        selectedImageUri?.let { discardStockCameraPhoto(context, it) }
+        onBack()
+    }
+    BackHandler { closeEditor() }
+
+    fun selectPhoto(uri: Uri) {
+        selectedImageUri?.takeIf { it != uri }?.let { discardStockCameraPhoto(context, it) }
+        selectedImageUri = uri
     }
 
-    fun persistImageToInternalStorage(sourceUri: Uri): String? {
-        return runCatching {
-            val savedDir = File(context.filesDir, "food_photos").apply { mkdirs() }
-            val destFile = File(savedDir, "item_${System.currentTimeMillis()}.jpg")
-            val source = context.contentResolver.openInputStream(sourceUri) ?: return null
-            source.use { input ->
-                destFile.outputStream().use { output ->
-                    input.copyTo(output)
+    fun saveItem(matchedItem: FoodItemEntity? = null) {
+        val quantityToSave = quantity ?: return
+        val newPhoto = selectedImageUri
+        if (savingPhoto) return
+        savingPhoto = true
+        scope.launch {
+            try {
+                val photoUri = if (newPhoto == null) item?.photoUri else
+                    withContext(Dispatchers.IO) { persistStockPhoto(context, newPhoto) }
+                if (newPhoto != null && photoUri == null) {
+                    Toast.makeText(context, "Foto tidak bisa disimpan. Pilih foto lain.", Toast.LENGTH_SHORT).show()
+                    return@launch
                 }
+                if (matchedItem == null) {
+                    onSaveItem(name.trim(), quantityToSave, unit.trim(), category.trim(), expiryMillis, photoUri)
+                } else {
+                    onMergeExistingItem(matchedItem, quantityToSave, unit.trim(), expiryMillis, photoUri)
+                }
+                newPhoto?.let { discardStockCameraPhoto(context, it) }
+                onBack()
+            } finally {
+                savingPhoto = false
             }
-            Uri.fromFile(destFile).toString()
-        }.getOrNull()
+        }
     }
 
     val photoPickerLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.PickVisualMedia()
     ) { uri ->
         if (uri != null) {
-            selectedImageUri = uri
+            selectPhoto(uri)
         }
     }
 
@@ -307,24 +323,13 @@ fun AddItemScreen(
     val cameraLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.TakePicture()
     ) { success ->
-        if (success && pendingCameraUri != null) {
-            selectedImageUri = pendingCameraUri
-        } else {
-            pendingCameraFile?.delete()
+        pendingCameraUri?.let { uri ->
+            if (success) selectPhoto(uri) else discardStockCameraPhoto(context, uri)
         }
-        pendingCameraFile = null
+        pendingCameraUri = null
     }
 
-    val previewUri = selectedImageUri ?: item?.photoUri?.let(Uri::parse)
-    val previewBitmap: ImageBitmap? = remember(previewUri) {
-        previewUri?.let { uri ->
-            runCatching {
-                context.contentResolver.openInputStream(uri)?.use { stream ->
-                    BitmapFactory.decodeStream(stream)?.asImageBitmap()
-                }
-            }.getOrNull()
-        }
-    }
+    val previewBitmap = rememberStockItemBitmap(selectedImageUri?.toString() ?: item?.photoUri)
 
     // Dialog pilih Galeri atau Kamera
     if (showPhotoSourceDialog) {
@@ -341,10 +346,15 @@ fun AddItemScreen(
                 TextButton(
                     onClick = {
                         showPhotoSourceDialog = false
-                        val (file, uri) = createCameraPhotoUri()
-                        pendingCameraFile = file
-                        pendingCameraUri = uri
-                        cameraLauncher.launch(uri)
+                        runCatching {
+                            val uri = createStockCameraPhoto(context)
+                            pendingCameraUri = uri
+                            cameraLauncher.launch(uri)
+                        }.onFailure {
+                            pendingCameraUri?.let { discardStockCameraPhoto(context, it) }
+                            pendingCameraUri = null
+                            Toast.makeText(context, "Kamera tidak dapat dibuka.", Toast.LENGTH_SHORT).show()
+                        }
                     }
                 ) {
                     Text("Camera", color = ForestGreen, fontWeight = FontWeight.SemiBold)
@@ -354,9 +364,13 @@ fun AddItemScreen(
                 TextButton(
                     onClick = {
                         showPhotoSourceDialog = false
-                        photoPickerLauncher.launch(
-                            PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
-                        )
+                        try {
+                            photoPickerLauncher.launch(
+                                PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+                            )
+                        } catch (_: ActivityNotFoundException) {
+                            Toast.makeText(context, "Galeri tidak dapat dibuka.", Toast.LENGTH_SHORT).show()
+                        }
                     }
                 ) {
                     Text("Gallery", color = DarkText, fontWeight = FontWeight.SemiBold)
@@ -408,9 +422,8 @@ fun AddItemScreen(
             confirmButton = {
                 Button(
                     onClick = {
-                        onMergeExistingItem(matchedItem, checkNotNull(quantity), unit.trim(), expiryMillis, pendingSavedPhotoUri)
                         similarExistingItem = null
-                        onBack()
+                        saveItem(matchedItem)
                     },
                     colors = ButtonDefaults.buttonColors(containerColor = ForestGreen),
                     shape = RoundedCornerShape(50)
@@ -421,9 +434,8 @@ fun AddItemScreen(
             dismissButton = {
                 TextButton(
                     onClick = {
-                        onSaveItem(name.trim(), checkNotNull(quantity), unit.trim(), category.trim(), expiryMillis, pendingSavedPhotoUri)
                         similarExistingItem = null
-                        onBack()
+                        saveItem()
                     }
                 ) {
                     Text("Create New Batch", color = DarkText, fontWeight = FontWeight.SemiBold, fontSize = 12.sp)
@@ -440,7 +452,7 @@ fun AddItemScreen(
             .padding(16.dp)
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            IconButton(onClick = onBack) {
+            IconButton(onClick = ::closeEditor, enabled = !savingPhoto) {
                 Icon(Icons.AutoMirrored.Outlined.ArrowBack, contentDescription = "Back")
             }
             Text(if (item == null) "Add Item" else "Edit stok", fontSize = 20.sp, fontWeight = FontWeight.Bold) //[cite: 4]
@@ -620,27 +632,18 @@ fun AddItemScreen(
                 Spacer(modifier = Modifier.height(24.dp))
 
                 Button(
-                    enabled = valid,
+                    enabled = valid && !savingPhoto,
                     onClick = {
-                        val newPhoto = selectedImageUri
-                        val photoUri = if (newPhoto == null) item?.photoUri
-                            else persistImageToInternalStorage(newPhoto)
-                        if (newPhoto != null && photoUri == null) {
-                            Toast.makeText(context, "Foto tidak bisa disimpan.", Toast.LENGTH_SHORT).show()
-                            return@Button
-                        }
                         val match = if (item == null) {
                             findSimilarExistingFood(name.trim(), existingFoodList.filter {
                                 convertStockAmount(checkNotNull(quantity), unit, it.unit) != null
                             })
                         } else null
                         if (match != null) {
-                            pendingSavedPhotoUri = photoUri
                             similarExistingItem = match
                             return@Button
                         }
-                        onSaveItem(name.trim(), checkNotNull(quantity), unit.trim(), category.trim(), expiryMillis, photoUri)
-                        onBack()
+                        saveItem()
                     },
                     modifier = Modifier
                         .fillMaxWidth()

@@ -12,8 +12,14 @@ import java.net.URL
 
 object GeminiRecipeService {
     suspend fun generateRecipeFromStock(stock: List<FoodItemEntity>): Result<RecipeEntity> =
+        generateRecipeFromStock(stock, BuildConfig.GEMINI_API_KEY, ::requestRecipe)
+
+    internal suspend fun generateRecipeFromStock(
+        stock: List<FoodItemEntity>,
+        key: String,
+        request: (String, JSONObject) -> JSONObject
+    ): Result<RecipeEntity> =
         withContext(Dispatchers.IO) {
-            val key = BuildConfig.GEMINI_API_KEY
             if (key.isBlank()) {
                 return@withContext Result.failure(IllegalStateException("Gemini is not configured"))
             }
@@ -35,9 +41,22 @@ object GeminiRecipeService {
                     put("contents", JSONArray().put(JSONObject().put("parts",
                         JSONArray().put(JSONObject().put("text", prompt))
                     )))
-                    put("generationConfig", JSONObject().put("responseMimeType", "application/json"))
+                    put("generationConfig", JSONObject()
+                        .put("responseMimeType", "application/json")
+                        .put("responseJsonSchema", JSONObject()
+                            .put("type", "object")
+                            .put("properties", JSONObject().apply {
+                                for (field in listOf("title", "category", "cookingTime")) {
+                                    put(field, JSONObject().put("type", "string"))
+                                }
+                                for (field in listOf("ingredients", "steps")) {
+                                    put(field, JSONObject().put("type", "array").put("minItems", 1)
+                                        .put("items", JSONObject().put("type", "string")))
+                                }
+                            })
+                            .put("required", JSONArray(listOf("title", "ingredients", "steps")))))
                 }
-                val response = requestRecipe(key, requestBody)
+                val response = request(key, requestBody)
                 val parts = response.getJSONArray("candidates").getJSONObject(0)
                     .getJSONObject("content").getJSONArray("parts")
                 val recipe = JSONObject((0 until parts.length()).joinToString("") {

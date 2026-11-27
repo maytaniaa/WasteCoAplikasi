@@ -42,10 +42,18 @@ class ExpirationCheckWorker(
 
     companion object {
         const val CHANNEL_ID = "wasteco_expiry_channel"
+        internal const val NOTIFICATION_ID = 301
 
         const val EXTRA_INGREDIENT_IDS = "expiry_ingredient_ids"
 
         fun triggerLocalNotification(context: Context, title: String, message: String, itemIds: IntArray = intArrayOf()) {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+                ActivityCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
+            ) return
+
+            val notifications = NotificationManagerCompat.from(context)
+            if (!notifications.areNotificationsEnabled()) return
+
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
                 val channel = NotificationChannel(
                     CHANNEL_ID,
@@ -54,12 +62,7 @@ class ExpirationCheckWorker(
                 )
                 val manager = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
                 manager.createNotificationChannel(channel)
-            }
-
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
-                ActivityCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
-            ) {
-                return
+                if (manager.getNotificationChannel(CHANNEL_ID)?.importance == NotificationManager.IMPORTANCE_NONE) return
             }
 
             val intent = Intent(context, MainActivity::class.java)
@@ -76,7 +79,11 @@ class ExpirationCheckWorker(
                 .setContentIntent(openRecipes)
                 .build()
 
-            NotificationManagerCompat.from(context).notify(301, notification)
+            try {
+                notifications.notify(NOTIFICATION_ID, notification)
+            } catch (_: SecurityException) {
+                // Android can revoke posting permission between the check and the post.
+            }
         }
     }
 }
